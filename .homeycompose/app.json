@@ -1,6 +1,6 @@
 {
   "id": "com.briones.deye",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "compatibility": ">=12.5.0",
   "sdk": 3,
   "brandColor": "#005CB9",
@@ -42,5 +42,23 @@
         "name": "Andras Heszegi"
       }
     ]
+  },
+  "api": {
+    "getBillHistory": {
+      "method": "GET",
+      "path": "/bills"
+    },
+    "saveBill": {
+      "method": "POST",
+      "path": "/bills"
+    },
+    "getTokenStatus": {
+      "method": "GET",
+      "path": "/token"
+    },
+    "renewToken": {
+      "method": "POST",
+      "path": "/token/renew"
+    }
   }
 }

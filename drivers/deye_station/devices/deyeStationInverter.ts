@@ -2,7 +2,7 @@ import DeyeApp from '../../../app';
 import { BATTERY_MODE_CONTROL, BATTERY_PARAMETER, DATA_CENTER, DAYS_OF_WEEK, ENERGY_PATTERN, IDeyeDeviceLatestData, IDeyeDeviceLatestKeyValue, IDeyeStationLatestData, IDeyeStationWithDevice, IDeyeToken, ON_OFF, WORK_MODE } from '../../../lib/deye_api';
 import DeyeStationDevice, { ICapabilityList } from '../device';
 import { IKeyValue } from '../driver';
-import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower } from '../../../lib/energy_math';
+import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, tokenExpiry, tokenNeedsRenewal } from '../../../lib/energy_math';
 
 export enum LatestDataSource {
   STATION = 'station',
@@ -61,12 +61,15 @@ export default class DeyeStationInverter extends DeyeStationDevice {
   nextBillCycleStart = '';
   reportedFields = '';
   dayCache = new Map<string, { at: number; data: IKeyValue }>();
+  historyPending?: Promise<IKeyValue>;
+  renewRetryAt = 0;
+  cloudRetryAt = 0;
 
   override async onInit() {
     super.onInit();
 
     this.dataCenter = this.getSetting('dataCenter');
-    this.token = this.getSetting('token');
+    this.token = await this.loadToken();
     this.station = this.getSetting('station');
     this.normalPollInterval = this.getSetting('normalPollInterval');
     this.minimumPollInterval = this.getSetting('minimumPollInterval');
@@ -109,6 +112,88 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     }
 
     this.pollLatest();
+  }
+
+  /**
+   * The DeyeCloud token lives in the device store, which only this app can
+   * read. Devices paired before 1.0.1 kept it in the settings, which anyone
+   * who can read Homey's devices can see: move it over and clear it there.
+   */
+  async loadToken(): Promise<IDeyeToken> {
+    const old = this.getSetting('token') as IDeyeToken | null;
+    let token = this.getStoreValue('token') as IDeyeToken | null;
+    if (old && old.accessToken) {
+      if (!token) token = old;
+      await this.setStoreValue('token', token);
+      await this.setSettings({ token: null }).catch(this.error);
+      this.log('Moved the DeyeCloud token from the settings to the device store');
+    }
+    return token as IDeyeToken;
+  }
+
+  /** Keep a new DeyeCloud token (after a repair login or a renewal). */
+  async saveToken(token: IDeyeToken) {
+    this.token = token;
+    await this.setStoreValue('token', token);
+  }
+
+  /** Keep the login (email and SHA-256 of the password, never the password) so the token can be renewed. */
+  async saveLogin(email: string, passwordHash: string) {
+    await this.setStoreValue('login', { email, passwordHash });
+  }
+
+  /** Whether the token can renew itself, and until when it is valid. No secrets. */
+  tokenStatus(): IKeyValue {
+    const expiresAt = tokenExpiry(this.token?.accessToken);
+    const login = this.getStoreValue('login');
+    return {
+      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+      canRenew: !!(login?.email && login?.passwordHash),
+      tokenInSettings: !!this.getSetting('token')
+    };
+  }
+
+  /** Log in again now with the stored login (for testing renewal). */
+  async renewTokenNow(): Promise<IKeyValue> {
+    this.renewRetryAt = 0;
+    const before = this.tokenStatus().expiresAt;
+    await this.renewTokenIfNeeded(true);
+    const after = this.tokenStatus();
+    return { ...after, renewed: !!after.expiresAt && after.expiresAt !== before };
+  }
+
+  /**
+   * DeyeCloud tokens last about 60 days and cannot be refreshed, so log in
+   * again with the stored login in the token's last week (or once it has
+   * expired). Without a stored login (paired before 1.0.1), tell the owner
+   * once, a week ahead, to sign in through Repair.
+   */
+  async renewTokenIfNeeded(force = false) {
+    const expiresAt = tokenExpiry(this.token?.accessToken);
+    if (!force && !tokenNeedsRenewal(expiresAt, Date.now())) return;
+    if (Date.now() < this.renewRetryAt) return;
+
+    const login = this.getStoreValue('login') as { email: string; passwordHash: string } | null;
+    if (!login?.email || !login?.passwordHash) {
+      if (expiresAt && this.getStoreValue('renewWarned') !== expiresAt) {
+        await this.setStoreValue('renewWarned', expiresAt);
+        const when = new Date(expiresAt).toLocaleString('en-GB', { timeZone: this.homey.clock.getTimezone(), dateStyle: 'medium', timeStyle: 'short' });
+        await this.homey.notifications.createNotification({
+          excerpt: `☀️ Deye Energy: the DeyeCloud login of **${this.getName()}** runs out on ${when}. Open the device, choose Repair and sign in once; after that it renews itself.`
+        }).catch(this.error);
+      }
+      return;
+    }
+
+    try {
+      const token = await this.api.loginWithHash(this.dataCenter, login.email, login.passwordHash);
+      await this.saveToken(token);
+      const next = tokenExpiry(token.accessToken);
+      this.log('Renewed the DeyeCloud token' + (next ? `, valid until ${new Date(next).toISOString()}` : ''));
+    } catch (err: any) {
+      this.renewRetryAt = Date.now() + 60 * 60 * 1000; // try again in an hour
+      this.log('Renewing the DeyeCloud token failed: ', err?.message || err);
+    }
   }
 
   override async onSettings({oldSettings, newSettings, changedKeys}: { oldSettings: IKeyValue; newSettings: IKeyValue; changedKeys: IKeyValue; }): Promise<string | void> {
@@ -165,6 +250,8 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     await this.setSettings({ billCycleStart: r.start, nextBillCycleStart: r.next });
 
     if (r.closed) {
+      const records = upsertRecord(this.getStoreValue('billHistory'), { start: r.closed.start, end: r.closed.end, rate: this.electricityRate || null });
+      await this.setStoreValue('billHistory', records).catch(this.error);
       const energy = energyBetween(this.getStoreValue('importedByDay'), total as number, r.closed.start, r.closed.end);
       this.log(`Bill cycle ${r.closed.start} to ${r.closed.end} ended: ${energy} kWh`);
       await this.driver.billCycleEnded_card.trigger(this, {
@@ -409,6 +496,173 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     return data;
   }
 
+  /** The first day DeyeCloud can have data for, from the station's start of operation. */
+  stationStartDay(): string | null {
+    const t = Number(this.station?.startOperatingTime);
+    return t > 0 ? localDay(new Date(t * 1000), this.homey.clock.getTimezone()) : null;
+  }
+
+  /**
+   * The past year of billing cycles for the bill widget, newest first. Days
+   * the app recorded itself come from its day snapshots; the rest (before the
+   * app was installed, or while it was not running) are read once from
+   * DeyeCloud's day totals and kept in the store.
+   */
+  getBillHistory(): Promise<IKeyValue> {
+    if (!this.historyPending) {
+      this.historyPending = this.buildBillHistory().finally(() => { this.historyPending = undefined; });
+    }
+    return this.historyPending;
+  }
+
+  async buildBillHistory(): Promise<IKeyValue> {
+    const timeZone = this.homey.clock.getTimezone();
+    const today = localDay(new Date(), timeZone);
+    const snapshots: IDaySnapshots | undefined = this.getStoreValue('importedByDay');
+    const firstAppDay = Object.keys(snapshots || {}).sort()[0];
+    const current = toIsoDay(this.billCycleStart) || firstAppDay || today;
+    const earliest = this.stationStartDay();
+    const ranges = pastCycleRanges(current, this.getStoreValue('billHistory'), earliest, 12);
+
+    const total = this.lastData?.totals?.imported;
+    const appDays = typeof total === 'number' ? dailyEnergy(snapshots, total, today) : {};
+
+    // DeyeCloud day totals [grid kWh bought, home kWh used] per finished day; null = asked, no row.
+    // (1.0.1 kept only the grid kWh, under 'cloudDays': dropped, read again.)
+    if (this.getStoreValue('cloudDays') !== null && this.getStoreValue('cloudDays') !== undefined) {
+      await this.unsetStoreValue('cloudDays').catch(this.error);
+    }
+    const cloud: { [day: string]: [number | null, number | null] | null } = { ...(this.getStoreValue('cloudDayTotals') || {}) };
+
+    const oldest = ranges.length ? ranges[ranges.length - 1].start : current;
+    const wanted = daysOf(oldest, today).filter(day => !(earliest && day < earliest) && !(day in cloud));
+
+    let cloudError: string | null = null;
+    if (wanted.length && Date.now() >= this.cloudRetryAt) {
+      for (const run of dayRuns(wanted, 30)) {
+        try {
+          const rows = await this.api.getStationHistory(this.dataCenter, this.token, this.station.id, 2, run.from, addDays(run.to, 1));
+          const got = cloudDaysFromRows(rows, timeZone);
+          daysOf(run.from, addDays(run.to, 1)).forEach(day => { cloud[day] = got[day] ?? null; });
+        } catch (err: any) {
+          cloudError = err?.message || String(err);
+          this.cloudRetryAt = Date.now() + 10 * 60 * 1000;
+          this.log('Bill history: DeyeCloud day totals failed: ', cloudError);
+          break;
+        }
+      }
+    }
+
+    // clean up: keep only the year shown
+    Object.keys(cloud).forEach(day => { if (day < oldest) delete cloud[day]; });
+    await this.setStoreValue('cloudDayTotals', cloud).catch(this.error);
+    const records = pruneRecords(this.getStoreValue('billHistory'), ranges);
+    await this.setStoreValue('billHistory', records).catch(this.error);
+
+    // grid kWh: the app's own count first, the cloud's for days the app did not see
+    const bought: { [day: string]: number | null } = {};
+    const used: { [day: string]: number | null } = {};
+    Object.entries(cloud).forEach(([day, v]) => { if (v) { bought[day] = v[0]; used[day] = v[1]; } });
+    Object.assign(bought, appDays);
+    // today, live from the inverter
+    const tokens = this.lastData?.dailyTokens;
+    if (tokens && isFinite(tokens.daily_consumption)) used[today] = tokens.daily_consumption;
+
+    const cycles = pastCycleRanges(current, records, earliest, 12).map(r => {
+      const summary = summarizeCycle(r, bought, this.electricityRate);
+      return { ...summary, solar: solarSavings(daysOf(r.start, r.end), used, bought, summary.rate) };
+    });
+
+    // a newer bill rate than the one set: offer it for the current cycle
+    const latest = cycles[0];
+    const rateSuggestion = latest && latest.rateFrom === 'bill' && Math.abs(latest.rate - (this.electricityRate || 0)) >= 0.005
+      ? { rate: latest.rate, bill: latest.end } : null;
+
+    return {
+      ready: true,
+      today,
+      currency: this.currency,
+      rate: this.electricityRate || 0,
+      current: {
+        start: current,
+        next: toIsoDay(this.nextBillCycleStart),
+        solar: solarSavings(daysOf(current, addDays(today, 1)), used, bought, this.electricityRate || 0)
+      },
+      rateSuggestion,
+      earliest,
+      cloudError,
+      cycles
+    };
+  }
+
+  /** Set the rate per kWh (from the latest bill, through the bill widget). */
+  async setRate(value: any): Promise<IKeyValue> {
+    const rate = typeof value === 'number' ? value : parseFloat(value);
+    if (!isFinite(rate) || rate <= 0 || rate > 1000) throw new Error(`Not a rate: ${value}`);
+    this.electricityRate = Math.round(rate * 10000) / 10000;
+    await this.setSettings({ electricityRate: this.electricityRate });
+    this.updateEnergyCapabilities(this.lastData);
+    this.emitDashboard();
+    return this.getBillHistory();
+  }
+
+  /**
+   * Save what the bill says about a past cycle, and optionally move its dates.
+   * `end` identifies the cycle (its current end, the first day of the next one).
+   */
+  async saveBill(body: IKeyValue): Promise<IKeyValue> {
+    const timeZone = this.homey.clock.getTimezone();
+    const today = localDay(new Date(), timeZone);
+    const end = toIsoDay(body?.end);
+    if (!end) throw new Error('Which billing period? (end is missing)');
+    const current = toIsoDay(this.billCycleStart);
+    if (!current) throw new Error('Set the billing cycle start date first.');
+    const ranges = pastCycleRanges(current, this.getStoreValue('billHistory'), this.stationStartDay(), 12);
+    const cycle = ranges.find(r => r.end === end);
+    if (!cycle) throw new Error('That billing period is no longer in the list.');
+
+    const newStart = toIsoDay(body.start) || cycle.start;
+    // the form gives the last day of the period, as on the bill
+    const lastDay = toIsoDay(body.lastDay);
+    const newEnd = lastDay ? addDays(lastDay, 1) : end;
+    const amountOrNull = (v: any) => {
+      if (v === null || v === undefined || v === '') return null;
+      const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, ''));
+      if (!isFinite(n) || n < 0) throw new Error(`Not a number: ${v}`);
+      return n;
+    };
+    const billedKwh = amountOrNull(body.billedKwh);
+    const billedAmount = amountOrNull(body.billedAmount);
+
+    let records = this.getStoreValue('billHistory') as IBillRecord[] | undefined;
+    if (newStart !== cycle.start || newEnd !== cycle.end) {
+      const latest = ranges[0].end === end;
+      if (latest && this.nextBillCycleStart && isDay(this.nextBillCycleStart) && newEnd >= this.nextBillCycleStart) {
+        throw new Error('The period would run into the next planned cycle.');
+      }
+      const moved = moveCycle(records, ranges, end, newStart, newEnd, today);
+      if (typeof moved === 'string') throw new Error(moved);
+      records = moved;
+      if (latest && newEnd !== end) {
+        // the latest past cycle ends where the current one starts
+        this.billCycleStart = newEnd;
+        await this.setSettings({ billCycleStart: newEnd });
+        this.updateEnergyCapabilities(this.lastData);
+      }
+    }
+    const rec = (records || []).find(r => r.end === newEnd) || { start: newStart, end: newEnd };
+    records = upsertRecord(records, {
+      ...rec,
+      start: newStart,
+      end: newEnd,
+      billedKwh: 'billedKwh' in body ? billedKwh : (rec.billedKwh ?? null),
+      billedAmount: 'billedAmount' in body ? billedAmount : (rec.billedAmount ?? null)
+    });
+    await this.setStoreValue('billHistory', records);
+    this.emitDashboard();
+    return this.getBillHistory();
+  }
+
   emitDashboard() {
     try {
       (this.homey.app as DeyeApp).emitDashboard(this);
@@ -430,6 +684,10 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     this.homey.clearTimeout(this.polling);
 
     let latest: ILatestData;
+
+    // an expired token fails every call: renew first (does nothing until its last week)
+    const expired = (tokenExpiry(this.token?.accessToken) ?? Infinity) <= Date.now();
+    await this.renewTokenIfNeeded(expired).catch(this.error);
 
     try {
       latest = this.latestDataSource === LatestDataSource.DEVICE ? 

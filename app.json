@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.briones.deye",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "compatibility": ">=12.5.0",
   "sdk": 3,
   "brandColor": "#005CB9",
@@ -43,6 +43,24 @@
         "name": "Andras Heszegi"
       }
     ]
+  },
+  "api": {
+    "getBillHistory": {
+      "method": "GET",
+      "path": "/bills"
+    },
+    "saveBill": {
+      "method": "POST",
+      "path": "/bills"
+    },
+    "getTokenStatus": {
+      "method": "GET",
+      "path": "/token"
+    },
+    "renewToken": {
+      "method": "POST",
+      "path": "/token/renew"
+    }
   },
   "flow": {
     "triggers": [
@@ -1215,7 +1233,7 @@
               "value": "",
               "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}$",
               "hint": {
-                "en": "The first day of the next billing cycle, as YYYY-MM-DD (the day after the current billing period ends). On that day the app starts the new cycle by itself, fires 'Bill cycle ended' and clears this field. Also set by the Flow action 'Set the bill cycle date'."
+                "en": "The first day of the next billing cycle, as YYYY-MM-DD (the day after the current billing period ends). On that day the app starts the new cycle by itself, fires 'Bill cycle ended' and fills this field with the same day next month; change it if your next bill shows another reading date. Also set by the Flow action 'Set the bill cycle date'."
               }
             }
           ]
@@ -1305,6 +1323,18 @@
         "getData": {
           "method": "GET",
           "path": "/"
+        },
+        "getHistory": {
+          "method": "GET",
+          "path": "/history"
+        },
+        "saveBill": {
+          "method": "POST",
+          "path": "/bill"
+        },
+        "setRate": {
+          "method": "POST",
+          "path": "/rate"
         }
       },
       "id": "bill-cycle"

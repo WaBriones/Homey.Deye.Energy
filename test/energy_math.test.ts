@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
+import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, tokenExpiry, tokenNeedsRenewal, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log('ok  ' + name); };
@@ -176,14 +176,14 @@ test('energyBetween counts from one cycle start to the next', () => {
 test('rollBillCycle waits for a future date, then starts the new cycle', () => {
   const planned = { start: '2026-11-15', next: '2026-12-14' };
   assert.deepStrictEqual(rollBillCycle(planned, '2026-12-13'), planned);
-  assert.deepStrictEqual(rollBillCycle(planned, '2026-12-14'), { start: '2026-12-14', next: '', closed: { start: '2026-11-15', end: '2026-12-14' } });
+  assert.deepStrictEqual(rollBillCycle(planned, '2026-12-14'), { start: '2026-12-14', next: '2027-01-14', closed: { start: '2026-11-15', end: '2026-12-14' } });
   // the date passed while Homey was off: still rolls over, from the planned date
-  assert.deepStrictEqual(rollBillCycle(planned, '2026-12-16'), { start: '2026-12-14', next: '', closed: { start: '2026-11-15', end: '2026-12-14' } });
+  assert.deepStrictEqual(rollBillCycle(planned, '2026-12-16'), { start: '2026-12-14', next: '2027-01-14', closed: { start: '2026-11-15', end: '2026-12-14' } });
 });
 
 test('rollBillCycle: same-day start, corrections and empty values', () => {
   // the action with today's date starts the new cycle at once
-  assert.deepStrictEqual(rollBillCycle({ start: '2026-11-15', next: '17-12-2026' }, '2026-12-17'), { start: '2026-12-17', next: '', closed: { start: '2026-11-15', end: '2026-12-17' } });
+  assert.deepStrictEqual(rollBillCycle({ start: '2026-11-15', next: '17-12-2026' }, '2026-12-17'), { start: '2026-12-17', next: '2027-01-17', closed: { start: '2026-11-15', end: '2026-12-17' } });
   // an earlier date corrects the current start, no cycle ended
   assert.deepStrictEqual(rollBillCycle({ start: '2026-11-16', next: '2026-11-15' }, '2026-11-20'), { start: '2026-11-15', next: '' });
   // no start known yet: just take the date
@@ -191,6 +191,8 @@ test('rollBillCycle: same-day start, corrections and empty values', () => {
   // nothing planned, or an invalid date: keep the start, clear the plan
   assert.deepStrictEqual(rollBillCycle({ start: '2026-11-15', next: '' }, '2026-12-20'), { start: '2026-11-15', next: '' });
   assert.deepStrictEqual(rollBillCycle({ start: '2026-11-15', next: 'soon' }, '2026-12-20'), { start: '2026-11-15', next: '' });
+  // the planned next date is clamped to the end of a shorter month
+  assert.deepStrictEqual(rollBillCycle({ start: '2026-12-31', next: '2027-01-31' }, '2027-01-31').next, '2027-02-28');
 });
 
 test('newCycleStart: the date is the first day of the new cycle, or the last day of the old one', () => {
@@ -334,6 +336,76 @@ test('dayBreakdown: no solar reported, and nothing known', () => {
   assert.strictEqual(b.production?.total, 5);
   const none = dayBreakdown({ production: null, consumption: null, buy: null, sell: null, charge: null, discharge: null });
   assert.deepStrictEqual(none, { consumption: null, production: null, selfPowered: null });
+});
+
+test('sameDayPrevMonth clamps to shorter months', () => {
+  assert.strictEqual(sameDayPrevMonth('2026-12-13'), '2026-11-13');
+  assert.strictEqual(sameDayPrevMonth('2027-01-13'), '2026-12-13');
+  assert.strictEqual(sameDayPrevMonth('2027-03-31'), '2027-02-28');
+});
+
+test('pastCycleRanges walks back a month at a time, records win, stops at the first data', () => {
+  const r = pastCycleRanges('2026-12-13', [{ start: '2026-10-12', end: '2026-11-13' }], '2026-09-25', 12);
+  assert.deepStrictEqual(r.map(c => [c.start, c.end]), [['2026-11-13', '2026-12-13'], ['2026-10-12', '2026-11-13'], ['2026-09-12', '2026-10-12']]);
+  assert.strictEqual(pastCycleRanges('2026-12-13', [], null, 12).length, 12);
+  assert.deepStrictEqual(pastCycleRanges('', [], null), []);
+});
+
+test('pruneRecords keeps the shown year, upsertRecord replaces by end', () => {
+  const ranges = pastCycleRanges('2026-12-13', [], null, 2);
+  const kept = pruneRecords([{ start: '2025-01-01', end: '2025-02-01' }, { start: '2026-11-13', end: '2026-12-13', billedKwh: 65 }], ranges);
+  assert.deepStrictEqual(kept, [{ start: '2026-11-13', end: '2026-12-13', billedKwh: 65 }]);
+  const up = upsertRecord(kept, { start: '2026-11-13', end: '2026-12-13', billedKwh: 66 });
+  assert.strictEqual(up.length, 1);
+  assert.strictEqual(up[0].billedKwh, 66);
+});
+
+test('moveCycle moves the neighbours and checks the dates', () => {
+  const ranges = pastCycleRanges('2026-12-13', [], null, 3); // Nov13-Dec13, Oct13-Nov13, Sep13-Oct13
+  const moved = moveCycle([], ranges, '2026-11-13', '2026-10-12', '2026-11-14', '2026-12-17') as any[];
+  const again = pastCycleRanges('2026-12-13', moved, null, 3);
+  assert.deepStrictEqual(again.map(c => [c.start, c.end]), [['2026-11-14', '2026-12-13'], ['2026-10-12', '2026-11-14'], ['2026-09-13', '2026-10-12']]);
+  assert.strictEqual(typeof moveCycle([], ranges, '2026-11-13', '2026-11-13', '2026-11-13', '2026-12-17'), 'string');
+  assert.strictEqual(typeof moveCycle([], ranges, '2026-11-13', '2026-09-01', '2026-11-13', '2026-12-17'), 'string');
+  assert.strictEqual(typeof moveCycle([], ranges, '2026-12-13', '2026-11-13', '2026-12-20', '2026-12-17'), 'string');
+});
+
+test('summarizeCycle: missing days, billed figures win, then the cycle rate', () => {
+  const range = { start: '2026-11-13', end: '2026-11-16' };
+  const s = summarizeCycle(range, { '2026-11-13': 2, '2026-11-15': 3.5 }, 15);
+  assert.deepStrictEqual([s.days, s.missingDays, s.kwh, s.daily, s.cost, s.rateFrom, s.lastDay], [3, 1, 5.5, [2, null, 3.5], 82.5, 'current', '2026-11-15']);
+  const billed = summarizeCycle({ ...range, record: { ...range, billedKwh: 65, billedAmount: 1031.4 } }, {}, 15);
+  assert.deepStrictEqual([billed.cost, billed.rate, billed.rateFrom], [1031.4, 15.87, 'bill']);
+  const recorded = summarizeCycle({ ...range, record: { ...range, rate: 15.61 } }, { '2026-11-13': 1 }, 15);
+  assert.deepStrictEqual([recorded.cost, recorded.rateFrom], [15.61, 'cycle']);
+  const kwhOnly = summarizeCycle({ ...range, record: { ...range, billedKwh: 10, rate: 15 } }, { '2026-11-13': 1 }, 20);
+  assert.strictEqual(kwhOnly.cost, 150);
+});
+
+test('cloudDaysFromRows reads date fields or time stamps; dayRuns groups days', () => {
+  const days = cloudDaysFromRows([{ year: 2026, month: 11, day: 13, purchaseValue: '5.2', consumptionValue: 30 }, { timeStamp: Date.UTC(2026, 10, 13, 18), purchaseValue: 4 }, { year: 2026, month: 11, day: 15 }], 'Asia/Manila');
+  assert.deepStrictEqual(days, { '2026-11-13': [5.2, 30], '2026-11-14': [4, null] });
+  assert.deepStrictEqual(dayRuns(['2026-11-03', '2026-11-01', '2026-11-02', '2026-11-05'], 2), [{ from: '2026-11-01', to: '2026-11-02' }, { from: '2026-11-03', to: '2026-11-03' }, { from: '2026-11-05', to: '2026-11-05' }]);
+});
+
+test('tokenExpiry reads the exp claim; tokenNeedsRenewal within 7 days', () => {
+  const payload = Buffer.from(JSON.stringify({ exp: 1799998815 })).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const jwt = 'eyJhbGciOiJSUzI1NiJ9.' + payload + '.sig';
+  assert.strictEqual(tokenExpiry(jwt), 1799998815000);
+  assert.strictEqual(tokenExpiry('Bearer ' + jwt), 1799998815000);
+  assert.strictEqual(tokenExpiry('nonsense'), null);
+  assert.strictEqual(tokenExpiry(undefined), null);
+  assert.strictEqual(tokenNeedsRenewal(1799998815000, 1799998815000 - 8 * 86400000), false);
+  assert.strictEqual(tokenNeedsRenewal(1799998815000, 1799998815000 - 6 * 86400000), true);
+  assert.strictEqual(tokenNeedsRenewal(null, Date.now()), false);
+});
+
+test('solarSavings: home use minus grid, priced; missing days left out', () => {
+  const days = daysOf('2026-11-13', '2026-11-16');
+  assert.deepStrictEqual(days, ['2026-11-13', '2026-11-14', '2026-11-15']);
+  const s = solarSavings(days, { '2026-11-13': 30, '2026-11-14': 20 }, { '2026-11-13': 5, '2026-11-14': 25, '2026-11-15': 1 }, 10);
+  assert.deepStrictEqual(s, { kwh: 25, cost: 250, share: 50, missingDays: 1 });
+  assert.strictEqual(solarSavings(days, {}, {}, 10), null);
 });
 
 console.log(`\n${n} tests passed`);

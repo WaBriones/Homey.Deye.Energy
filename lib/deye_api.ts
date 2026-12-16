@@ -189,7 +189,21 @@ export default class DeyeAPI {
     return this.getRequestConfig('get', dc, token, api, payload);
   }
 
+  /** The form DeyeCloud wants the password in; also what the app keeps to renew the token. */
+  hashPassword(password: string): string {
+    return sha256(password);
+  }
+
   async login(dc: DATA_CENTER, email: string, password: string): Promise<IDeyeToken> {
+    return this.loginWithHash(dc, email, this.hashPassword(password));
+  }
+
+  /**
+   * Log in with the password's SHA-256 hash. DeyeCloud has no endpoint that
+   * takes the refresh token, so this is also how a token is renewed.
+   */
+  async loginWithHash(dc: DATA_CENTER, email: string, passwordHash: string): Promise<IDeyeToken> {
+    const password = passwordHash;
     const token = await this.requestToken(dc, email, password);
 
     // An account that belongs to an organisation (company) only sees the
@@ -207,7 +221,7 @@ export default class DeyeAPI {
     const resp = await axios.request(this.getPostRequestConfig(dc, null, `/v1.0/account/token?appId=${Homey.env[dc].APP_ID}`,{
       appSecret: Homey.env[dc].APP_SECRET,
       email,
-      password: sha256(password),
+      password, // already SHA-256
       ...(companyId ? { companyId } : {}),
     }));
 

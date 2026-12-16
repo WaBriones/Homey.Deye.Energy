@@ -36,7 +36,9 @@ inverter:
 - Bill cycles roll over by themselves. Setting `nextBillCycleStart`
   (YYYY-MM-DD) holds the first day of the next cycle; on that day the app
   starts the new cycle, fires the Flow trigger "Bill cycle ended" (kWh,
-  cost, rate and dates of the ended cycle) and clears the setting. The Flow
+  cost, rate and dates of the ended cycle) and sets `nextBillCycleStart` to
+  the same day next month (`sameDayNextMonth`; since 1.0.1, before that it
+  was cleared). The Flow
   action "Set the bill cycle date" takes a date as either the first day of
   the new cycle or the last day of the current one; today or earlier starts
   the new cycle at once, a later date is stored in `nextBillCycleStart`.
@@ -80,6 +82,35 @@ inverter:
   cached in memory (`dayCache`), today for 4 minutes. Helpers:
   `profileFromFrames`, `integrateProfile`, `totalsFromDayRow`, `mergeTotals`,
   `dayBreakdown`.
+- Past bills (1.0.1): the `bill-cycle` widget has a period dropdown: this
+  cycle, then up to 12 past cycles, newest first. A past cycle shows its
+  total (the billed amount when entered, else kWh x rate), daily bars, how
+  the app's count compares with the bill, and the change from the previous
+  bill; "Add bill details" edits its dates, billed kWh and amount. Cycles
+  come from `pastCycleRanges`: walking back from `billCycleStart`, a stored
+  record (store `billHistory`, keyed by `end`, the first day of the next
+  cycle) gives the start, else one month earlier (`sameDayPrevMonth`); it
+  stops at the station's `startOperatingTime`. Moving a cycle's dates moves
+  its neighbours (`moveCycle`); moving the latest one's end changes
+  `billCycleStart`. A rollover stores a record with the rate at that time.
+  Per-day kWh: the app's own day snapshots first, else DeyeCloud day totals
+  (granularity 2, `cloudDaysFromRows`, `dayRuns` of at most 30 days), kept
+  in store `cloudDayTotals` as [grid kWh bought, home kWh used] for every
+  finished day of the year shown (null = asked, no row; 1.0.1's
+  `cloudDays` held only the grid kWh and is dropped).
+- Solar savings (1.0.3): per cycle and for the current one,
+  `solarSavings` = home use - grid bought, priced at the cycle's rate
+  (`solar` in each cycle, `current.solar`; today's use is live from the
+  inverter). Shown as a yellow pill in the bill widget. Checked on the
+  owner's Homey: home use per bill matches their pre-solar Meralco usage.
+- Rate from the bill (1.0.3): when the latest past cycle has a billed
+  amount and kWh and that rate differs from the setting, `/history` returns
+  `rateSuggestion` and the widget offers "Use it" (`POST /rate`,
+  `setRate`). Records and cloud days older
+  than the 12 cycles shown are pruned. Widget API: `GET /history`,
+  `POST /bill` (`{ end, start, lastDay, billedKwh, billedAmount }`). The
+  same is on the app Web API at `/api/app/com.briones.deye/bills` (GET and
+  POST), so it can be checked without a dashboard.
 - `test/energy_math.test.ts`: unit tests, run with `npm test`.
 
 Accumulators and day snapshots live in the inverter device's store
@@ -87,7 +118,10 @@ Accumulators and day snapshots live in the inverter device's store
 
 ## Status
 
-- Compiles, passes `homey app validate --level publish`, 38 unit tests pass.
+- Compiles, passes `homey app validate --level publish`, 44 unit tests pass.
+- Past bills (1.0.1) checked only in a browser with a mocked Homey. The
+  DeyeCloud day totals over a multi-day range (granularity 2) are NOT yet
+  seen on the real Homey: check `GET /api/app/com.briones.deye/bills`.
 - `energy-day` date picker fix (2026-11-26: date in the POST body, the label
   follows the tap at once) was only checked in a browser with a mocked
   Homey, NOT yet on the owner's Homey.
@@ -126,10 +160,12 @@ Accumulators and day snapshots live in the inverter device's store
    export, solar, battery charge and discharge) with the Deye app. An
    upstream report (issue #38 there) describes kWh values a factor 10 low
    on another model.
-2. Enter the first real bill date: when the next electricity bill arrives,
-   set its reading date with the Flow action "Set the bill cycle date" or
-   the "Next billing cycle start date" setting, and check that "Bill cycle
-   ended" fires with the right kWh and cost.
+2. First real bill arrived 2026-12-16 and the cycle was rolled over. The
+   utility's billing period runs from the day after one meter reading to
+   the reading day, so the cycle start is the day after the reading. The
+   app only started part way into that period, so its count could not be
+   compared directly; the missing days looked plausible. Compare the next
+   full cycle with the next bill before considering any correction factor.
 3. Possible improvement: the inverter also reports cumulative counters
    (`CumulativeEnergyPurchased`, `CumulativeGridFeedIn`,
    `TotalActiveProduction`, `TotalChargeEnergy`, `TotalDischargeEnergy`).
@@ -140,6 +176,23 @@ Accumulators and day snapshots live in the inverter device's store
    the virtual "Grid Meter" device (Device Capabilities app). The old Flows
    ("Grid meter: add up grid energy", the two "Grid cost" Flows) were
    already gone on 2026-11-16; one Logic variable remains to check.
+
+- DeyeCloud token (1.0.1): kept in the inverter's device store (`token`),
+  not its settings, which any Homey API client with device read access can
+  see. `loadToken()` moves a token left in the settings by an older version
+  and clears it there; the repair login calls `saveToken()`. The repair
+  "update" step used to save `{ settings, station }`; it now saves
+  `{ station }`. Renewal (1.0.2): DeyeCloud's API docs
+  (Swagger at eu1-developer.deyecloud.com/v2/api-docs) have no endpoint that
+  takes the refresh token; a token (about 60 days) can only be replaced by
+  logging in again. Pairing and the repair login therefore keep `login`
+  (`email`, `passwordHash` = SHA-256 of the password, never the password)
+  in the store. Each poll, `renewTokenIfNeeded` logs in again with it in the
+  token's last 7 days (from the JWT `exp`, `tokenExpiry`) or once it has
+  expired; a failure retries after an hour. Without a stored login (paired
+  before 1.0.2) it sends one Homey notification a week ahead asking for a
+  repair login. App Web API: `GET /token` (expiry, `canRenew`, no secrets),
+  `POST /token/renew` (renew now, for testing).
 
 ## Conventions
 
