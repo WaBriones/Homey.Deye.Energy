@@ -708,3 +708,26 @@ export function dayRuns(days: string[], max = 30): { from: string; to: string }[
   });
   return runs;
 }
+
+// ---------------------------------------------------------------------------
+// DeyeCloud token lifetime
+// ---------------------------------------------------------------------------
+
+/** When a JWT access token expires (ms since epoch), from its `exp` claim; null when unreadable. */
+export function tokenExpiry(accessToken: any): number | null {
+  if (typeof accessToken !== 'string') return null;
+  const part = accessToken.replace(/^Bearer\s+/i, '').split('.')[1];
+  if (!part) return null;
+  try {
+    const json = JSON.parse(Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    const exp = Number(json?.exp);
+    return exp > 0 ? exp * 1000 : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Renew when the token expires within `marginMs` (default 7 days). An unknown expiry is left alone. */
+export function tokenNeedsRenewal(expiresAt: number | null, now: number, marginMs = 7 * 86400000): boolean {
+  return expiresAt !== null && expiresAt - now < marginMs;
+}

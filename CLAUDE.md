@@ -171,9 +171,17 @@ Accumulators and day snapshots live in the inverter device's store
   see. `loadToken()` moves a token left in the settings by an older version
   and clears it there; the repair login calls `saveToken()`. The repair
   "update" step used to save `{ settings, station }`; it now saves
-  `{ station }`. The token is not refreshed: it lasts about 60 days
-  (`expiresIn`), then the device needs a repair login. The owner's
-  current token runs out on 2027-01-15.
+  `{ station }`. Renewal (1.0.2): DeyeCloud's API docs
+  (Swagger at eu1-developer.deyecloud.com/v2/api-docs) have no endpoint that
+  takes the refresh token; a token (about 60 days) can only be replaced by
+  logging in again. Pairing and the repair login therefore keep `login`
+  (`email`, `passwordHash` = SHA-256 of the password, never the password)
+  in the store. Each poll, `renewTokenIfNeeded` logs in again with it in the
+  token's last 7 days (from the JWT `exp`, `tokenExpiry`) or once it has
+  expired; a failure retries after an hour. Without a stored login (paired
+  before 1.0.2) it sends one Homey notification a week ahead asking for a
+  repair login. App Web API: `GET /token` (expiry, `canRenew`, no secrets),
+  `POST /token/renew` (renew now, for testing).
 
 ## Conventions
 

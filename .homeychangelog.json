@@ -4,5 +4,8 @@
   },
   "1.0.1": {
     "en": "Bill widget: view the past year of bills from a dropdown, with daily bars and the bill's own figures. After a bill cycle ends, the next one is planned for the same day a month later. The DeyeCloud login is kept out of the device settings."
+  },
+  "1.0.2": {
+    "en": "The DeyeCloud login renews itself before it runs out. Devices paired earlier need one sign-in through Repair."
   }
 }

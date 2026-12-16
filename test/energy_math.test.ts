@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
+import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, tokenExpiry, tokenNeedsRenewal, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log('ok  ' + name); };
@@ -386,6 +386,18 @@ test('cloudDaysFromRows reads date fields or time stamps; dayRuns groups days', 
   const days = cloudDaysFromRows([{ year: 2026, month: 11, day: 13, purchaseValue: '5.2' }, { timeStamp: Date.UTC(2026, 10, 13, 18), purchaseValue: 4 }, { year: 2026, month: 11, day: 15 }], 'Asia/Manila');
   assert.deepStrictEqual(days, { '2026-11-13': 5.2, '2026-11-14': 4 });
   assert.deepStrictEqual(dayRuns(['2026-11-03', '2026-11-01', '2026-11-02', '2026-11-05'], 2), [{ from: '2026-11-01', to: '2026-11-02' }, { from: '2026-11-03', to: '2026-11-03' }, { from: '2026-11-05', to: '2026-11-05' }]);
+});
+
+test('tokenExpiry reads the exp claim; tokenNeedsRenewal within 7 days', () => {
+  const payload = Buffer.from(JSON.stringify({ exp: 1799998815 })).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const jwt = 'eyJhbGciOiJSUzI1NiJ9.' + payload + '.sig';
+  assert.strictEqual(tokenExpiry(jwt), 1799998815000);
+  assert.strictEqual(tokenExpiry('Bearer ' + jwt), 1799998815000);
+  assert.strictEqual(tokenExpiry('nonsense'), null);
+  assert.strictEqual(tokenExpiry(undefined), null);
+  assert.strictEqual(tokenNeedsRenewal(1799998815000, 1799998815000 - 8 * 86400000), false);
+  assert.strictEqual(tokenNeedsRenewal(1799998815000, 1799998815000 - 6 * 86400000), true);
+  assert.strictEqual(tokenNeedsRenewal(null, Date.now()), false);
 });
 
 console.log(`\n${n} tests passed`);

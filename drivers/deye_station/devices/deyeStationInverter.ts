@@ -2,7 +2,7 @@ import DeyeApp from '../../../app';
 import { BATTERY_MODE_CONTROL, BATTERY_PARAMETER, DATA_CENTER, DAYS_OF_WEEK, ENERGY_PATTERN, IDeyeDeviceLatestData, IDeyeDeviceLatestKeyValue, IDeyeStationLatestData, IDeyeStationWithDevice, IDeyeToken, ON_OFF, WORK_MODE } from '../../../lib/deye_api';
 import DeyeStationDevice, { ICapabilityList } from '../device';
 import { IKeyValue } from '../driver';
-import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay } from '../../../lib/energy_math';
+import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, tokenExpiry, tokenNeedsRenewal } from '../../../lib/energy_math';
 
 export enum LatestDataSource {
   STATION = 'station',
@@ -62,6 +62,7 @@ export default class DeyeStationInverter extends DeyeStationDevice {
   reportedFields = '';
   dayCache = new Map<string, { at: number; data: IKeyValue }>();
   historyPending?: Promise<IKeyValue>;
+  renewRetryAt = 0;
   cloudRetryAt = 0;
 
   override async onInit() {
@@ -130,10 +131,69 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     return token as IDeyeToken;
   }
 
-  /** Keep a new DeyeCloud token (after a repair login). */
+  /** Keep a new DeyeCloud token (after a repair login or a renewal). */
   async saveToken(token: IDeyeToken) {
     this.token = token;
     await this.setStoreValue('token', token);
+  }
+
+  /** Keep the login (email and SHA-256 of the password, never the password) so the token can be renewed. */
+  async saveLogin(email: string, passwordHash: string) {
+    await this.setStoreValue('login', { email, passwordHash });
+  }
+
+  /** Whether the token can renew itself, and until when it is valid. No secrets. */
+  tokenStatus(): IKeyValue {
+    const expiresAt = tokenExpiry(this.token?.accessToken);
+    const login = this.getStoreValue('login');
+    return {
+      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+      canRenew: !!(login?.email && login?.passwordHash),
+      tokenInSettings: !!this.getSetting('token')
+    };
+  }
+
+  /** Log in again now with the stored login (for testing renewal). */
+  async renewTokenNow(): Promise<IKeyValue> {
+    this.renewRetryAt = 0;
+    const before = this.tokenStatus().expiresAt;
+    await this.renewTokenIfNeeded(true);
+    const after = this.tokenStatus();
+    return { ...after, renewed: !!after.expiresAt && after.expiresAt !== before };
+  }
+
+  /**
+   * DeyeCloud tokens last about 60 days and cannot be refreshed, so log in
+   * again with the stored login in the token's last week (or once it has
+   * expired). Without a stored login (paired before 1.0.1), tell the owner
+   * once, a week ahead, to sign in through Repair.
+   */
+  async renewTokenIfNeeded(force = false) {
+    const expiresAt = tokenExpiry(this.token?.accessToken);
+    if (!force && !tokenNeedsRenewal(expiresAt, Date.now())) return;
+    if (Date.now() < this.renewRetryAt) return;
+
+    const login = this.getStoreValue('login') as { email: string; passwordHash: string } | null;
+    if (!login?.email || !login?.passwordHash) {
+      if (expiresAt && this.getStoreValue('renewWarned') !== expiresAt) {
+        await this.setStoreValue('renewWarned', expiresAt);
+        const when = new Date(expiresAt).toLocaleString('en-GB', { timeZone: this.homey.clock.getTimezone(), dateStyle: 'medium', timeStyle: 'short' });
+        await this.homey.notifications.createNotification({
+          excerpt: `☀️ Deye Energy: the DeyeCloud login of **${this.getName()}** runs out on ${when}. Open the device, choose Repair and sign in once; after that it renews itself.`
+        }).catch(this.error);
+      }
+      return;
+    }
+
+    try {
+      const token = await this.api.loginWithHash(this.dataCenter, login.email, login.passwordHash);
+      await this.saveToken(token);
+      const next = tokenExpiry(token.accessToken);
+      this.log('Renewed the DeyeCloud token' + (next ? `, valid until ${new Date(next).toISOString()}` : ''));
+    } catch (err: any) {
+      this.renewRetryAt = Date.now() + 60 * 60 * 1000; // try again in an hour
+      this.log('Renewing the DeyeCloud token failed: ', err?.message || err);
+    }
   }
 
   override async onSettings({oldSettings, newSettings, changedKeys}: { oldSettings: IKeyValue; newSettings: IKeyValue; changedKeys: IKeyValue; }): Promise<string | void> {
@@ -594,6 +654,10 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     this.homey.clearTimeout(this.polling);
 
     let latest: ILatestData;
+
+    // an expired token fails every call: renew first (does nothing until its last week)
+    const expired = (tokenExpiry(this.token?.accessToken) ?? Infinity) <= Date.now();
+    await this.renewTokenIfNeeded(expired).catch(this.error);
 
     try {
       latest = this.latestDataSource === LatestDataSource.DEVICE ? 

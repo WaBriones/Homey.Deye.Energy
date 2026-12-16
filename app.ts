@@ -63,6 +63,19 @@ export default class DeyeApp extends Homey.App {
     return device.saveBill(body || {});
   }
 
+  /** The DeyeCloud token's expiry and whether it can renew itself (no secrets). */
+  tokenStatus() {
+    const device = this.dashboardDevice();
+    return device ? device.tokenStatus() : { noDevice: true };
+  }
+
+  /** Renew the DeyeCloud token now with the stored login. */
+  async renewToken() {
+    const device = this.dashboardDevice();
+    if (!device) throw new Error('No Deye inverter in Homey.');
+    return device.renewTokenNow();
+  }
+
   /** Push fresh data to open widgets. */
   emitDashboard(device: DeyeStationInverter) {
     if (this.dashboardDevice() !== device) return;
