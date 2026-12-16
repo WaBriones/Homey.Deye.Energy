@@ -166,6 +166,15 @@ Accumulators and day snapshots live in the inverter device's store
    ("Grid meter: add up grid energy", the two "Grid cost" Flows) were
    already gone on 2026-11-16; one Logic variable remains to check.
 
+- DeyeCloud token (1.0.1): kept in the inverter's device store (`token`),
+  not its settings, which any Homey API client with device read access can
+  see. `loadToken()` moves a token left in the settings by an older version
+  and clears it there; the repair login calls `saveToken()`. The repair
+  "update" step used to save `{ settings, station }`; it now saves
+  `{ station }`. The token is not refreshed: it lasts about 60 days
+  (`expiresIn`), then the device needs a repair login. The owner's
+  current token runs out on 2027-01-15.
+
 ## Conventions
 
 - `env.json` holds the DeyeCloud App ID and App Secret. It is git-ignored;

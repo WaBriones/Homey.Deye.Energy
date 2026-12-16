@@ -80,7 +80,8 @@ export default class DeyeStationDriver extends Homey.Driver {
           {
             name: this.homey.__('inverterName', {id: station.id}),
             data: { id: station.id }, // type is undefined for inverter because of backward compatibility
-            settings: { dataCenter, token, station }
+            settings: { dataCenter, station },
+            store: { token } // not in settings: those can be read by anyone who can read Homey's devices
           }, 
           {
             name: this.homey.__('bateryName', {id: station.id}),
@@ -106,10 +107,7 @@ export default class DeyeStationDriver extends Homey.Driver {
       try {
         const settings = inverter?.getSettings();
         const token = await (this.homey.app as DeyeApp).api.login(settings.dataCenter, data.username, data.password);
-        inverter?.setSettings({
-          ...settings,
-          token
-        });
+        await inverter?.saveToken(token);
         return true;
       }catch(err){
         this.log('Repair login error: ', err);
@@ -120,14 +118,11 @@ export default class DeyeStationDriver extends Homey.Driver {
     session.setHandler('update', async () => {
       try {
         const settings = inverter?.getSettings();
-        const stations = await (this.homey.app as DeyeApp).api.getStationsWithDevice(settings.dataCenter, settings.token);
+        const stations = await (this.homey.app as DeyeApp).api.getStationsWithDevice(settings.dataCenter, inverter!.token);
         const station = stations.filter( station => station.id === settings.station.id)[0];
 
         if(station){
-          inverter?.setSettings({
-            settings,
-            station
-          });
+          await inverter?.setSettings({ station });
           inverter?.onInit();
           return 'updated';
         } else {

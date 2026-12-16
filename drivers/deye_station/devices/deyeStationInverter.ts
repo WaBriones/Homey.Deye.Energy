@@ -68,7 +68,7 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     super.onInit();
 
     this.dataCenter = this.getSetting('dataCenter');
-    this.token = this.getSetting('token');
+    this.token = await this.loadToken();
     this.station = this.getSetting('station');
     this.normalPollInterval = this.getSetting('normalPollInterval');
     this.minimumPollInterval = this.getSetting('minimumPollInterval');
@@ -111,6 +111,29 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     }
 
     this.pollLatest();
+  }
+
+  /**
+   * The DeyeCloud token lives in the device store, which only this app can
+   * read. Devices paired before 1.0.1 kept it in the settings, which anyone
+   * who can read Homey's devices can see: move it over and clear it there.
+   */
+  async loadToken(): Promise<IDeyeToken> {
+    const old = this.getSetting('token') as IDeyeToken | null;
+    let token = this.getStoreValue('token') as IDeyeToken | null;
+    if (old && old.accessToken) {
+      if (!token) token = old;
+      await this.setStoreValue('token', token);
+      await this.setSettings({ token: null }).catch(this.error);
+      this.log('Moved the DeyeCloud token from the settings to the device store');
+    }
+    return token as IDeyeToken;
+  }
+
+  /** Keep a new DeyeCloud token (after a repair login). */
+  async saveToken(token: IDeyeToken) {
+    this.token = token;
+    await this.setStoreValue('token', token);
   }
 
   override async onSettings({oldSettings, newSettings, changedKeys}: { oldSettings: IKeyValue; newSettings: IKeyValue; changedKeys: IKeyValue; }): Promise<string | void> {
