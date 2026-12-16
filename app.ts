@@ -49,6 +49,20 @@ export default class DeyeApp extends Homey.App {
     return device.getDayHistory(date);
   }
 
+  /** The past year of billing cycles, for the bill widget. */
+  async getBillHistory() {
+    const device = this.dashboardDevice();
+    if (!device) return { ready: false, noDevice: true };
+    return device.getBillHistory();
+  }
+
+  /** Save the bill's figures (and dates) for a past cycle. */
+  async saveBill(body: any) {
+    const device = this.dashboardDevice();
+    if (!device) throw new Error('No Deye inverter in Homey.');
+    return device.saveBill(body || {});
+  }
+
   /** Push fresh data to open widgets. */
   emitDashboard(device: DeyeStationInverter) {
     if (this.dashboardDevice() !== device) return;

@@ -2,7 +2,7 @@ import DeyeApp from '../../../app';
 import { BATTERY_MODE_CONTROL, BATTERY_PARAMETER, DATA_CENTER, DAYS_OF_WEEK, ENERGY_PATTERN, IDeyeDeviceLatestData, IDeyeDeviceLatestKeyValue, IDeyeStationLatestData, IDeyeStationWithDevice, IDeyeToken, ON_OFF, WORK_MODE } from '../../../lib/deye_api';
 import DeyeStationDevice, { ICapabilityList } from '../device';
 import { IKeyValue } from '../driver';
-import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower } from '../../../lib/energy_math';
+import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay } from '../../../lib/energy_math';
 
 export enum LatestDataSource {
   STATION = 'station',
@@ -61,6 +61,8 @@ export default class DeyeStationInverter extends DeyeStationDevice {
   nextBillCycleStart = '';
   reportedFields = '';
   dayCache = new Map<string, { at: number; data: IKeyValue }>();
+  historyPending?: Promise<IKeyValue>;
+  cloudRetryAt = 0;
 
   override async onInit() {
     super.onInit();
@@ -165,6 +167,8 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     await this.setSettings({ billCycleStart: r.start, nextBillCycleStart: r.next });
 
     if (r.closed) {
+      const records = upsertRecord(this.getStoreValue('billHistory'), { start: r.closed.start, end: r.closed.end, rate: this.electricityRate || null });
+      await this.setStoreValue('billHistory', records).catch(this.error);
       const energy = energyBetween(this.getStoreValue('importedByDay'), total as number, r.closed.start, r.closed.end);
       this.log(`Bill cycle ${r.closed.start} to ${r.closed.end} ended: ${energy} kWh`);
       await this.driver.billCycleEnded_card.trigger(this, {
@@ -407,6 +411,143 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     this.dayCache.set(day, { at: Date.now(), data });
     if (this.dayCache.size > 45) this.dayCache.delete(this.dayCache.keys().next().value as string);
     return data;
+  }
+
+  /** The first day DeyeCloud can have data for, from the station's start of operation. */
+  stationStartDay(): string | null {
+    const t = Number(this.station?.startOperatingTime);
+    return t > 0 ? localDay(new Date(t * 1000), this.homey.clock.getTimezone()) : null;
+  }
+
+  /**
+   * The past year of billing cycles for the bill widget, newest first. Days
+   * the app recorded itself come from its day snapshots; the rest (before the
+   * app was installed, or while it was not running) are read once from
+   * DeyeCloud's day totals and kept in the store.
+   */
+  getBillHistory(): Promise<IKeyValue> {
+    if (!this.historyPending) {
+      this.historyPending = this.buildBillHistory().finally(() => { this.historyPending = undefined; });
+    }
+    return this.historyPending;
+  }
+
+  async buildBillHistory(): Promise<IKeyValue> {
+    const timeZone = this.homey.clock.getTimezone();
+    const today = localDay(new Date(), timeZone);
+    const snapshots: IDaySnapshots | undefined = this.getStoreValue('importedByDay');
+    const firstAppDay = Object.keys(snapshots || {}).sort()[0];
+    const current = toIsoDay(this.billCycleStart) || firstAppDay || today;
+    const earliest = this.stationStartDay();
+    const ranges = pastCycleRanges(current, this.getStoreValue('billHistory'), earliest, 12);
+
+    const total = this.lastData?.totals?.imported;
+    const appDays = typeof total === 'number' ? dailyEnergy(snapshots, total, today) : {};
+    const cloud: { [day: string]: number | null } = { ...(this.getStoreValue('cloudDays') || {}) };
+
+    // days still unknown: not recorded by the app and not asked of the cloud yet
+    const wanted: string[] = [];
+    ranges.forEach(r => {
+      for (let day = r.start; day < r.end && day < today; day = addDays(day, 1)) {
+        if (earliest && day < earliest) continue;
+        if (appDays[day] === undefined && !(day in cloud)) wanted.push(day);
+      }
+    });
+
+    let cloudError: string | null = null;
+    if (wanted.length && Date.now() >= this.cloudRetryAt) {
+      for (const run of dayRuns(wanted, 30)) {
+        try {
+          const rows = await this.api.getStationHistory(this.dataCenter, this.token, this.station.id, 2, run.from, addDays(run.to, 1));
+          const got = cloudDaysFromRows(rows, timeZone);
+          // remember days the cloud has no row for too (only finished days), so they are not asked again
+          for (let day = run.from; day <= run.to; day = addDays(day, 1)) cloud[day] = got[day] ?? null;
+        } catch (err: any) {
+          cloudError = err?.message || String(err);
+          this.cloudRetryAt = Date.now() + 10 * 60 * 1000;
+          this.log('Bill history: DeyeCloud day totals failed: ', cloudError);
+          break;
+        }
+      }
+    }
+
+    // clean up: keep only the year shown
+    const oldest = ranges.length ? ranges[ranges.length - 1].start : current;
+    Object.keys(cloud).forEach(day => { if (day < oldest) delete cloud[day]; });
+    await this.setStoreValue('cloudDays', cloud).catch(this.error);
+    const records = pruneRecords(this.getStoreValue('billHistory'), ranges);
+    await this.setStoreValue('billHistory', records).catch(this.error);
+
+    const daily: { [day: string]: number | null } = { ...cloud, ...appDays };
+    const cycles = pastCycleRanges(current, records, earliest, 12).map(r => summarizeCycle(r, daily, this.electricityRate));
+
+    return {
+      ready: true,
+      today,
+      currency: this.currency,
+      rate: this.electricityRate || 0,
+      current: { start: current, next: toIsoDay(this.nextBillCycleStart) },
+      earliest,
+      cloudError,
+      cycles
+    };
+  }
+
+  /**
+   * Save what the bill says about a past cycle, and optionally move its dates.
+   * `end` identifies the cycle (its current end, the first day of the next one).
+   */
+  async saveBill(body: IKeyValue): Promise<IKeyValue> {
+    const timeZone = this.homey.clock.getTimezone();
+    const today = localDay(new Date(), timeZone);
+    const end = toIsoDay(body?.end);
+    if (!end) throw new Error('Which billing period? (end is missing)');
+    const current = toIsoDay(this.billCycleStart);
+    if (!current) throw new Error('Set the billing cycle start date first.');
+    const ranges = pastCycleRanges(current, this.getStoreValue('billHistory'), this.stationStartDay(), 12);
+    const cycle = ranges.find(r => r.end === end);
+    if (!cycle) throw new Error('That billing period is no longer in the list.');
+
+    const newStart = toIsoDay(body.start) || cycle.start;
+    // the form gives the last day of the period, as on the bill
+    const lastDay = toIsoDay(body.lastDay);
+    const newEnd = lastDay ? addDays(lastDay, 1) : end;
+    const amountOrNull = (v: any) => {
+      if (v === null || v === undefined || v === '') return null;
+      const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, ''));
+      if (!isFinite(n) || n < 0) throw new Error(`Not a number: ${v}`);
+      return n;
+    };
+    const billedKwh = amountOrNull(body.billedKwh);
+    const billedAmount = amountOrNull(body.billedAmount);
+
+    let records = this.getStoreValue('billHistory') as IBillRecord[] | undefined;
+    if (newStart !== cycle.start || newEnd !== cycle.end) {
+      const latest = ranges[0].end === end;
+      if (latest && this.nextBillCycleStart && isDay(this.nextBillCycleStart) && newEnd >= this.nextBillCycleStart) {
+        throw new Error('The period would run into the next planned cycle.');
+      }
+      const moved = moveCycle(records, ranges, end, newStart, newEnd, today);
+      if (typeof moved === 'string') throw new Error(moved);
+      records = moved;
+      if (latest && newEnd !== end) {
+        // the latest past cycle ends where the current one starts
+        this.billCycleStart = newEnd;
+        await this.setSettings({ billCycleStart: newEnd });
+        this.updateEnergyCapabilities(this.lastData);
+      }
+    }
+    const rec = (records || []).find(r => r.end === newEnd) || { start: newStart, end: newEnd };
+    records = upsertRecord(records, {
+      ...rec,
+      start: newStart,
+      end: newEnd,
+      billedKwh: 'billedKwh' in body ? billedKwh : (rec.billedKwh ?? null),
+      billedAmount: 'billedAmount' in body ? billedAmount : (rec.billedAmount ?? null)
+    });
+    await this.setStoreValue('billHistory', records);
+    this.emitDashboard();
+    return this.getBillHistory();
   }
 
   emitDashboard() {

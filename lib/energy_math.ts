@@ -538,3 +538,173 @@ export function dayBreakdown(t: IDayTotals): IDayBreakdown {
   if (p.total > 0) out.production = { total: p.total, home: p.list[0], battery: p.list[1], grid: p.list[2] };
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Past billing cycles (the bill widget's month list)
+// ---------------------------------------------------------------------------
+
+/** The same day one month earlier, or the last day of that month when it is shorter (31 Mar gives 28 Feb). */
+export function sameDayPrevMonth(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const lastOfPrev = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 2, Math.min(d, lastOfPrev))).toISOString().slice(0, 10);
+}
+
+/**
+ * What is known about one past billing cycle. `end` is the first day of the
+ * next cycle and identifies the record. Figures from the bill are optional;
+ * `rate` is the rate set in the app when the cycle ended.
+ */
+export interface IBillRecord {
+  start: string;
+  end: string;
+  billedKwh?: number | null;
+  billedAmount?: number | null;
+  rate?: number | null;
+}
+
+export interface ICycleRange { start: string; end: string; record?: IBillRecord }
+
+/**
+ * The past cycles, newest first, walking back from the current cycle's
+ * start. A cycle's start comes from its record when there is one, else one
+ * month before its end. Stops after `count` cycles, or at the cycle that
+ * holds `earliest` (the first day any data can exist).
+ */
+export function pastCycleRanges(currentStart: string, records: IBillRecord[] | undefined, earliest: string | null, count = 12): ICycleRange[] {
+  const out: ICycleRange[] = [];
+  let end = toIsoDay(currentStart);
+  if (!end) return out;
+  const byEnd = new Map((records || []).filter(r => isDay(r?.end) && isDay(r?.start) && r.start < r.end).map(r => [r.end, r]));
+  while (out.length < count) {
+    if (earliest && end <= earliest) break;
+    const record = byEnd.get(end);
+    const start: string = record ? record.start : sameDayPrevMonth(end);
+    out.push(record ? { start, end, record } : { start, end });
+    end = start;
+  }
+  return out;
+}
+
+/** Keep the records of the given cycles only (the year shown), newest first. */
+export function pruneRecords(records: IBillRecord[] | undefined, ranges: ICycleRange[]): IBillRecord[] {
+  const ends = new Set(ranges.map(r => r.end));
+  return (records || []).filter(r => ends.has(r.end)).sort((a, b) => (a.end < b.end ? 1 : -1));
+}
+
+/** Add or replace the record with the same end. */
+export function upsertRecord(records: IBillRecord[] | undefined, rec: IBillRecord): IBillRecord[] {
+  return [rec, ...(records || []).filter(r => r.end !== rec.end)].sort((a, b) => (a.end < b.end ? 1 : -1));
+}
+
+/**
+ * Change the dates of a past cycle (identified by its current end). The
+ * neighbours follow: the older cycle now ends on the new start, the newer
+ * one starts on the new end. Returns the new records, or an error message.
+ * `newerEnd` is the end of the next newer past cycle, or null when this is
+ * the latest one (its end is the current cycle's start, changed by the caller).
+ */
+export function moveCycle(records: IBillRecord[] | undefined, ranges: ICycleRange[], end: string, newStart: string, newEnd: string, today: string): IBillRecord[] | string {
+  const i = ranges.findIndex(r => r.end === end);
+  if (i < 0) return 'That billing period is no longer in the list.';
+  if (!isDay(newStart) || !isDay(newEnd)) return 'Enter both dates.';
+  if (newStart >= newEnd) return 'The period must end after it starts.';
+  if (newEnd > today) return 'A past period cannot end after today.';
+  const older = ranges[i + 1], newer = ranges[i - 1];
+  if (older && newStart <= older.start) return 'The period would swallow the one before it.';
+  if (newer && newEnd >= newer.end) return 'The period would swallow the one after it.';
+
+  const cur = ranges[i];
+  let out = (records || []).filter(r => r.end !== cur.end);
+  out.push({ ...(cur.record || {}), start: newStart, end: newEnd });
+  if (older && newStart !== cur.start) {
+    out = out.filter(r => r.end !== older.end);
+    out.push({ ...(older.record || {}), start: older.start, end: newStart });
+  }
+  if (newer && newEnd !== cur.end) {
+    out = out.map(r => (r.end === newer.end ? { ...r, start: newEnd } : r));
+    if (!out.some(r => r.end === newer.end)) out.push({ start: newEnd, end: newer.end });
+  }
+  return out.sort((a, b) => (a.end < b.end ? 1 : -1));
+}
+
+export interface ICycleSummary {
+  start: string;
+  end: string;          // first day of the next cycle
+  lastDay: string;      // last day of this cycle, as on the bill
+  days: number;
+  missingDays: number;  // days with no data from the app or the cloud
+  kwh: number;          // grid energy the app knows of
+  daily: (number | null)[]; // kWh per day, null when not known
+  rate: number;
+  rateFrom: 'bill' | 'cycle' | 'current';
+  cost: number;         // the billed amount when known, else kWh (from the bill when known) x rate
+  billedKwh: number | null;
+  billedAmount: number | null;
+}
+
+const positive = (v: any): number | null => {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  return isFinite(n) && n > 0 ? n : null;
+};
+
+/** Totals for one past cycle from per-day kWh. Days not in `daily` count as missing. */
+export function summarizeCycle(range: ICycleRange, daily: { [day: string]: number | null | undefined }, currentRate: number): ICycleSummary {
+  const days = daysBetween(range.start, range.end);
+  const values: (number | null)[] = [];
+  let kwh = 0, missing = 0;
+  for (let i = 0; i < days; i++) {
+    const v = daily[addDays(range.start, i)];
+    if (typeof v === 'number' && isFinite(v) && v >= 0) { values.push(round3(v)); kwh += v; } else { values.push(null); missing++; }
+  }
+  const billedKwh = positive(range.record?.billedKwh);
+  const billedAmount = positive(range.record?.billedAmount);
+  let rate: number, rateFrom: ICycleSummary['rateFrom'];
+  if (billedKwh && billedAmount) { rate = Math.round(billedAmount / billedKwh * 100) / 100; rateFrom = 'bill'; }
+  else if (positive(range.record?.rate)) { rate = positive(range.record?.rate) as number; rateFrom = 'cycle'; }
+  else { rate = currentRate || 0; rateFrom = 'current'; }
+  kwh = round3(kwh);
+  return {
+    start: range.start,
+    end: range.end,
+    lastDay: addDays(range.end, -1),
+    days,
+    missingDays: missing,
+    kwh,
+    daily: values,
+    rate,
+    rateFrom,
+    cost: billedAmount !== null ? billedAmount : cost(billedKwh ?? kwh, rate),
+    billedKwh,
+    billedAmount
+  };
+}
+
+/** Grid kWh per local day from DeyeCloud day rows (granularity 2). */
+export function cloudDaysFromRows(rows: any[] | undefined, timeZone?: string): { [day: string]: number } {
+  const out: { [day: string]: number } = {};
+  (rows || []).forEach(r => {
+    let day: string | null = null;
+    const y = Number(r?.year), m = Number(r?.month), d = Number(r?.day);
+    if (y > 2000 && m >= 1 && m <= 12 && d >= 1 && d <= 31) day = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    else {
+      const when = rowTime(r);
+      if (when) day = localDay(when, timeZone);
+    }
+    const buy = totalsFromDayRow(r).buy;
+    if (day && buy !== null && buy >= 0) out[day] = buy;
+  });
+  return out;
+}
+
+/** Split the days into runs of consecutive days, each at most `max` long. */
+export function dayRuns(days: string[], max = 30): { from: string; to: string }[] {
+  const sorted = [...new Set(days)].sort();
+  const runs: { from: string; to: string }[] = [];
+  sorted.forEach(day => {
+    const last = runs[runs.length - 1];
+    if (last && addDays(last.to, 1) === day && daysBetween(last.from, day) < max) last.to = day;
+    else runs.push({ from: day, to: day });
+  });
+  return runs;
+}

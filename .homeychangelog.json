@@ -3,6 +3,6 @@
     "en": "First version. Based on Deye Solar Systems 1.4.7 by Andras Heszegi. Adds a grid meter with cost and billing-cycle tracking on the inverter, running energy totals for solar and battery, and solar power for inverters that do not report a total."
   },
   "1.0.1": {
-    "en": "After a bill cycle ends, the next one is planned for the same day a month later."
+    "en": "Bill widget: view the past year of bills from a dropdown, with daily bars and the bill's own figures. After a bill cycle ends, the next one is planned for the same day a month later."
   }
 }

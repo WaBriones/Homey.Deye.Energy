@@ -84,7 +84,7 @@
       @keyframes sheen { 60%, 100% { transform: translateX(100%); } }
       #dates { display: flex; justify-content: space-between; font-size: 12px; line-height: 16px; color: var(--light); }
 
-      #tiles {
+      #tiles, .tiles {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: var(--homey-su-2, 8px);
@@ -101,6 +101,73 @@
       }
       .tile span { display: block; font-size: 12px; line-height: 16px; color: var(--light); }
 
+
+      #head { display: none; align-items: center; gap: 8px; }
+      #period {
+        flex: 1;
+        min-width: 0;
+        appearance: none;
+        -webkit-appearance: none;
+        font: inherit;
+        font-size: var(--homey-font-size-small, 14px);
+        font-weight: 600;
+        color: var(--homey-text-color, #1d1d1f);
+        background: var(--line) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238a8f98' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center;
+        border: 0;
+        border-radius: 10px;
+        padding: 6px 30px 6px 10px;
+      }
+      #period option { color: #1d1d1f; }
+
+      #now { display: flex; flex-direction: column; gap: var(--homey-su-2, 8px); }
+      #past { display: none; flex-direction: column; gap: var(--homey-su-2, 8px); }
+      #p-top { text-align: center; padding-top: 4px; }
+      #p-cap { font-size: 11px; color: var(--light); }
+      #p-amount { font-size: 28px; line-height: 34px; font-weight: 700; }
+      #p-sub { font-size: 12px; color: var(--light); }
+      #p-chart .bar { fill: url(#pgrad); }
+      #p-chart .gap { fill: none; stroke: var(--light); stroke-opacity: 0.45; stroke-dasharray: 2 2; }
+      #p-chart .avg { stroke: var(--light); stroke-dasharray: 3 3; stroke-width: 1; }
+      #p-chart text { fill: var(--light); font-size: 9px; }
+      #p-chart .grow { transform-box: fill-box; transform-origin: bottom; animation: grow 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+      @keyframes grow { from { transform: scaleY(0); } }
+      #p-note { text-align: center; font-size: 12px; line-height: 16px; color: var(--light); }
+      #p-note b { color: var(--homey-text-color, #1d1d1f); font-weight: 600; }
+      .up { color: #ef4444; }
+      .down { color: #22c55e; }
+
+      .btn {
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--g1);
+        background: none;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      .btn.primary { color: #fff; background: #3b82f6; border-color: #3b82f6; }
+      #p-edit { align-self: center; }
+
+      #form { display: none; flex-direction: column; gap: 8px; }
+      #form .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      #form label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--light); min-width: 0; }
+      #form input {
+        font: inherit;
+        font-size: 14px;
+        color: var(--homey-text-color, #1d1d1f);
+        background: var(--line);
+        border: 0;
+        border-radius: 8px;
+        padding: 6px 8px;
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #f-error { font-size: 12px; color: #ef4444; min-height: 0; }
+      #f-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
       #message { display: none; padding: 24px 8px; text-align: center; color: var(--light); }
 
       .still *, .still *::after { animation: none !important; transition: none !important; }
@@ -112,7 +179,13 @@
 
   <body class="homey-widget">
     <div id="wrap">
+      <div id="head">
+        <select id="period" aria-label="Billing period"></select>
+      </div>
+
       <div id="message"></div>
+
+      <div id="now">
 
       <svg id="gauge" viewBox="0 0 240 136" role="img" aria-label="Bill so far">
         <defs>
@@ -144,6 +217,47 @@
         <div class="tile"><b id="t-avg">-</b><span>Daily average</span></div>
         <div class="tile"><b id="t-left">-</b><span>Days left</span></div>
       </div>
+      </div>
+
+      <div id="past">
+        <div id="p-top">
+          <div id="p-cap"></div>
+          <div id="p-amount">-</div>
+          <div id="p-sub"></div>
+        </div>
+        <svg id="p-chart" viewBox="0 0 240 96" role="img" aria-label="Grid energy per day">
+          <defs>
+            <linearGradient id="pgrad" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" stop-color="#3b82f6" />
+              <stop offset="1" stop-color="#22c55e" />
+            </linearGradient>
+          </defs>
+          <g id="p-bars"></g>
+        </svg>
+        <div id="p-note"></div>
+        <div id="p-tiles" class="tiles">
+          <div class="tile"><b id="p-days">-</b><span>Days</span></div>
+          <div class="tile"><b id="p-avg">-</b><span>Daily average</span></div>
+          <div class="tile"><b id="p-vs">-</b><span id="p-vs-cap">vs previous bill</span></div>
+        </div>
+        <button id="p-edit" class="btn" type="button">Add bill details</button>
+      </div>
+
+      <form id="form" autocomplete="off">
+        <div class="row">
+          <label>Period start<input id="f-start" type="date" required /></label>
+          <label>Period end<input id="f-end" type="date" required /></label>
+        </div>
+        <div class="row">
+          <label>kWh on the bill<input id="f-kwh" type="number" inputmode="decimal" min="0" step="any" /></label>
+          <label><span id="f-amount-cap">Amount due</span><input id="f-amount" type="number" inputmode="decimal" min="0" step="any" /></label>
+        </div>
+        <div id="f-error"></div>
+        <div id="f-buttons">
+          <button id="f-cancel" class="btn" type="button">Cancel</button>
+          <button id="f-save" class="btn primary" type="submit">Save</button>
+        </div>
+      </form>
     </div>
 
     <script type="text/javascript">
@@ -297,10 +411,131 @@
         }
       }
 
+
+      // ---- past bills -------------------------------------------------------
+
+      var NS = 'http://www.w3.org/2000/svg';
+
+      function addDays(iso, n) {
+        var p = iso.split('-').map(Number);
+        var d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+        return d.toISOString().slice(0, 10);
+      }
+
+      function monthYear(iso) {
+        var p = iso.split('-').map(Number);
+        return new Date(p[0], p[1] - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+      }
+
+      function periodLabel(c) {
+        return monthYear(c.lastDay) + ' bill · ' + day(c.start) + ' – ' + day(c.lastDay);
+      }
+
+      function svgEl(name, attrs) {
+        var el = document.createElementNS(NS, name);
+        Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+        return el;
+      }
+
+      function drawBars(c, animated) {
+        var g = $('p-bars');
+        while (g.firstChild) g.removeChild(g.firstChild);
+        var n = c.daily.length;
+        if (!n) return;
+        var top = 6, base = 78, w = 240 / n;
+        var known = c.daily.filter(function (v) { return v !== null; });
+        var max = Math.max.apply(null, known.concat([0.1]));
+        c.daily.forEach(function (v, i) {
+          var x = i * w + w * 0.15, bw = Math.max(1, w * 0.7);
+          if (v === null) {
+            g.appendChild(svgEl('rect', { class: 'gap', x: x.toFixed(1), y: base - 8, width: bw.toFixed(1), height: 8, rx: 1.5 }));
+            return;
+          }
+          var h = Math.max(v > 0 ? 1.5 : 0, (base - top) * v / max);
+          var bar = svgEl('rect', { class: 'bar' + (animated ? ' grow' : ''), x: x.toFixed(1), y: (base - h).toFixed(1), width: bw.toFixed(1), height: h.toFixed(1), rx: Math.min(2, bw / 2).toFixed(1) });
+          if (animated) bar.style.animationDelay = (i * 18) + 'ms';
+          var tip = svgEl('title', {});
+          tip.textContent = day(addDays(c.start, i)) + ': ' + kwh(v);
+          bar.appendChild(tip);
+          g.appendChild(bar);
+        });
+        if (known.length) {
+          var avg = known.reduce(function (a, b) { return a + b; }, 0) / known.length;
+          var y = (base - (base - top) * avg / max).toFixed(1);
+          g.appendChild(svgEl('line', { class: 'avg', x1: 0, x2: 240, y1: y, y2: y }));
+        }
+        var left = svgEl('text', { x: 0, y: 92 }); left.textContent = day(c.start);
+        var right = svgEl('text', { x: 240, y: 92, 'text-anchor': 'end' }); right.textContent = day(c.lastDay);
+        var peak = svgEl('text', { x: 120, y: 92, 'text-anchor': 'middle' }); peak.textContent = 'peak ' + kwh(max);
+        g.appendChild(left); g.appendChild(right); if (known.length) g.appendChild(peak);
+      }
+
+      function billedOrCounted(c) {
+        return c.billedKwh !== null ? c.billedKwh : (c.missingDays ? null : c.kwh);
+      }
+
+      function renderPast(c, prev, h, animated) {
+        var priced = c.rate > 0 || c.billedAmount !== null;
+        var format = function (v) { return money(v, h.currency); };
+        var shownKwh = c.billedKwh !== null ? c.billedKwh : c.kwh;
+
+        $('p-cap').textContent = c.billedAmount !== null ? 'Billed' : (c.missingDays ? 'Estimate, some days missing' : 'Estimate from the app');
+        $('p-amount').textContent = priced ? (c.billedAmount === null && c.missingDays ? '≈ ' : '') + format(c.cost) : kwh(shownKwh);
+        var rateText = c.rate > 0 ? ' at ' + format(c.rate).replace(/\.00$/, '') + '/kWh' + (c.rateFrom === 'current' ? ' (today\'s rate)' : '') : '';
+        $('p-sub').textContent = kwh(shownKwh) + rateText;
+
+        drawBars(c, animated);
+
+        var note = $('p-note');
+        note.textContent = '';
+        if (c.billedKwh !== null && c.kwh > 0) {
+          var diff = (c.kwh - c.billedKwh) / c.billedKwh * 100;
+          note.innerHTML = 'App counted <b></b> · ';
+          note.querySelector('b').textContent = kwh(c.kwh);
+          note.appendChild(document.createTextNode(Math.abs(diff) < 0.5 ? 'same as the bill' : (Math.abs(diff).toFixed(0) + '% ' + (diff < 0 ? 'under' : 'over') + ' the bill')));
+        }
+        if (c.missingDays) {
+          var gap = 'No data for ' + c.missingDays + ' of ' + c.days + ' days';
+          note.appendChild(document.createTextNode((note.textContent ? ' · ' : '') + gap));
+        }
+
+        $('p-days').textContent = c.days;
+        var known = c.days - c.missingDays;
+        var perDay = c.billedKwh !== null ? c.billedKwh / c.days : (known ? c.kwh / known : null);
+        $('p-avg').textContent = perDay === null ? '-' : (priced ? format(perDay * c.rate) : kwh(perDay));
+
+        var vs = $('p-vs');
+        vs.className = '';
+        var a = billedOrCounted(c), b = prev ? billedOrCounted(prev) : null;
+        if (a !== null && b) {
+          var pct = (a - b) / b * 100;
+          vs.textContent = (pct >= 0 ? '▲ ' : '▼ ') + Math.abs(pct).toFixed(0) + '%';
+          vs.className = pct >= 0 ? 'up' : 'down';
+        } else {
+          vs.textContent = '-';
+        }
+
+        $('p-edit').textContent = c.billedAmount !== null || c.billedKwh !== null ? 'Edit bill details' : 'Add bill details';
+      }
+
+      function fillForm(c, h) {
+        $('f-start').value = c.start;
+        $('f-end').value = c.lastDay;
+        $('f-end').max = addDays(h.today, -1);
+        $('f-kwh').value = c.billedKwh !== null ? c.billedKwh : '';
+        $('f-amount').value = c.billedAmount !== null ? c.billedAmount : '';
+        $('f-amount-cap').textContent = 'Amount due' + (h.currency ? ' (' + h.currency.trim() + ')' : '');
+        $('f-error').textContent = '';
+      }
+
       function onHomeyReady(Homey) {
         var settings = Homey.getSettings() || {};
+        var animated = settings.animations !== false;
         var ready = false;
         var lastHeight = 0;
+        var history = null;
+        var selected = 'now';
+        var editing = false;
 
         function fit() {
           var style = getComputedStyle(document.body);
@@ -315,6 +550,41 @@
           }
         }
 
+        function cycleIndex() {
+          if (!history || selected === 'now') return -1;
+          for (var i = 0; i < history.cycles.length; i++) if (history.cycles[i].end === selected) return i;
+          return -1;
+        }
+
+        function buildSelect() {
+          var sel = $('period');
+          var cycles = (history && history.ready && history.cycles) || [];
+          $('head').style.display = cycles.length ? 'flex' : 'none';
+          while (sel.firstChild) sel.removeChild(sel.firstChild);
+          var cur = document.createElement('option');
+          cur.value = 'now';
+          cur.textContent = 'This cycle' + (history && history.current ? ' · since ' + day(history.current.start) : '');
+          sel.appendChild(cur);
+          cycles.forEach(function (c) {
+            var o = document.createElement('option');
+            o.value = c.end;
+            o.textContent = periodLabel(c);
+            sel.appendChild(o);
+          });
+          if (selected !== 'now' && cycleIndex() < 0) selected = 'now';
+          sel.value = selected;
+        }
+
+        function showView() {
+          var i = cycleIndex();
+          var past = i >= 0;
+          $('now').style.display = past ? 'none' : 'flex';
+          $('past').style.display = past && !editing ? 'flex' : 'none';
+          $('form').style.display = past && editing ? 'flex' : 'none';
+          if (past && !editing) renderPast(history.cycles[i], history.cycles[i + 1], history, animated);
+          fit();
+        }
+
         function update(data) {
           render(data, settings);
           fit();
@@ -326,10 +596,69 @@
           });
         }
 
+        function loadHistory() {
+          Homey.api('GET', '/history', {}).then(function (h) {
+            if (editing) return;
+            history = h;
+            buildSelect();
+            showView();
+          }).catch(function () { /* the current cycle still works */ });
+        }
+
+        $('period').addEventListener('change', function () {
+          selected = this.value;
+          editing = false;
+          showView();
+        });
+
+        $('p-edit').addEventListener('click', function () {
+          var i = cycleIndex();
+          if (i < 0) return;
+          fillForm(history.cycles[i], history);
+          editing = true;
+          showView();
+        });
+
+        $('f-cancel').addEventListener('click', function () {
+          editing = false;
+          showView();
+        });
+
+        $('form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          var i = cycleIndex();
+          if (i < 0) return;
+          var c = history.cycles[i];
+          var body = {
+            end: c.end,
+            start: $('f-start').value,
+            lastDay: $('f-end').value,
+            billedKwh: $('f-kwh').value,
+            billedAmount: $('f-amount').value
+          };
+          $('f-save').disabled = true;
+          $('f-error').textContent = '';
+          Homey.api('POST', '/bill', body).then(function (h) {
+            $('f-save').disabled = false;
+            history = h;
+            selected = addDays(body.lastDay, 1);
+            editing = false;
+            buildSelect();
+            showView();
+            load();
+          }).catch(function (err) {
+            $('f-save').disabled = false;
+            $('f-error').textContent = (err && err.message) || String(err);
+            fit();
+          });
+        });
+
         Homey.on('deye_update', update);
         window.addEventListener('resize', fit);
         load();
+        loadHistory();
         setInterval(load, 60000);
+        setInterval(loadHistory, 10 * 60000);
       }
     </script>
   </body>

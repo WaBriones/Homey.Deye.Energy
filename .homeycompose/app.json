@@ -42,5 +42,15 @@
         "name": "Andras Heszegi"
       }
     ]
+  },
+  "api": {
+    "getBillHistory": {
+      "method": "GET",
+      "path": "/bills"
+    },
+    "saveBill": {
+      "method": "POST",
+      "path": "/bills"
+    }
   }
 }

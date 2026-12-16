@@ -82,6 +82,24 @@ inverter:
   cached in memory (`dayCache`), today for 4 minutes. Helpers:
   `profileFromFrames`, `integrateProfile`, `totalsFromDayRow`, `mergeTotals`,
   `dayBreakdown`.
+- Past bills (1.0.1): the `bill-cycle` widget has a period dropdown: this
+  cycle, then up to 12 past cycles, newest first. A past cycle shows its
+  total (the billed amount when entered, else kWh x rate), daily bars, how
+  the app's count compares with the bill, and the change from the previous
+  bill; "Add bill details" edits its dates, billed kWh and amount. Cycles
+  come from `pastCycleRanges`: walking back from `billCycleStart`, a stored
+  record (store `billHistory`, keyed by `end`, the first day of the next
+  cycle) gives the start, else one month earlier (`sameDayPrevMonth`); it
+  stops at the station's `startOperatingTime`. Moving a cycle's dates moves
+  its neighbours (`moveCycle`); moving the latest one's end changes
+  `billCycleStart`. A rollover stores a record with the rate at that time.
+  Per-day kWh: the app's own day snapshots first, else DeyeCloud day totals
+  (granularity 2, `cloudDaysFromRows`, `dayRuns` of at most 30 days), kept
+  in store `cloudDays` (null = asked, no row). Records and cloud days older
+  than the 12 cycles shown are pruned. Widget API: `GET /history`,
+  `POST /bill` (`{ end, start, lastDay, billedKwh, billedAmount }`). The
+  same is on the app Web API at `/api/app/com.briones.deye/bills` (GET and
+  POST), so it can be checked without a dashboard.
 - `test/energy_math.test.ts`: unit tests, run with `npm test`.
 
 Accumulators and day snapshots live in the inverter device's store
@@ -89,7 +107,10 @@ Accumulators and day snapshots live in the inverter device's store
 
 ## Status
 
-- Compiles, passes `homey app validate --level publish`, 38 unit tests pass.
+- Compiles, passes `homey app validate --level publish`, 44 unit tests pass.
+- Past bills (1.0.1) checked only in a browser with a mocked Homey. The
+  DeyeCloud day totals over a multi-day range (granularity 2) are NOT yet
+  seen on the real Homey: check `GET /api/app/com.briones.deye/bills`.
 - `energy-day` date picker fix (2026-11-26: date in the POST body, the label
   follows the tap at once) was only checked in a browser with a mocked
   Homey, NOT yet on the owner's Homey.

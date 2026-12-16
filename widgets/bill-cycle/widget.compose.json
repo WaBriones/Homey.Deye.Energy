@@ -26,6 +26,14 @@
     "getData": {
       "method": "GET",
       "path": "/"
+    },
+    "getHistory": {
+      "method": "GET",
+      "path": "/history"
+    },
+    "saveBill": {
+      "method": "POST",
+      "path": "/bill"
     }
   }
 }

@@ -44,6 +44,16 @@
       }
     ]
   },
+  "api": {
+    "getBillHistory": {
+      "method": "GET",
+      "path": "/bills"
+    },
+    "saveBill": {
+      "method": "POST",
+      "path": "/bills"
+    }
+  },
   "flow": {
     "triggers": [
       {
@@ -1305,6 +1315,14 @@
         "getData": {
           "method": "GET",
           "path": "/"
+        },
+        "getHistory": {
+          "method": "GET",
+          "path": "/history"
+        },
+        "saveBill": {
+          "method": "POST",
+          "path": "/bill"
         }
       },
       "id": "bill-cycle"
