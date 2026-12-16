@@ -36,7 +36,9 @@ inverter:
 - Bill cycles roll over by themselves. Setting `nextBillCycleStart`
   (YYYY-MM-DD) holds the first day of the next cycle; on that day the app
   starts the new cycle, fires the Flow trigger "Bill cycle ended" (kWh,
-  cost, rate and dates of the ended cycle) and clears the setting. The Flow
+  cost, rate and dates of the ended cycle) and sets `nextBillCycleStart` to
+  the same day next month (`sameDayNextMonth`; since 1.0.1, before that it
+  was cleared). The Flow
   action "Set the bill cycle date" takes a date as either the first day of
   the new cycle or the last day of the current one; today or earlier starts
   the new cycle at once, a later date is stored in `nextBillCycleStart`.
@@ -126,10 +128,12 @@ Accumulators and day snapshots live in the inverter device's store
    export, solar, battery charge and discharge) with the Deye app. An
    upstream report (issue #38 there) describes kWh values a factor 10 low
    on another model.
-2. Enter the first real bill date: when the next electricity bill arrives,
-   set its reading date with the Flow action "Set the bill cycle date" or
-   the "Next billing cycle start date" setting, and check that "Bill cycle
-   ended" fires with the right kWh and cost.
+2. First real bill arrived 2026-12-16 and the cycle was rolled over. The
+   utility's billing period runs from the day after one meter reading to
+   the reading day, so the cycle start is the day after the reading. The
+   app only started part way into that period, so its count could not be
+   compared directly; the missing days looked plausible. Compare the next
+   full cycle with the next bill before considering any correction factor.
 3. Possible improvement: the inverter also reports cumulative counters
    (`CumulativeEnergyPurchased`, `CumulativeGridFeedIn`,
    `TotalActiveProduction`, `TotalChargeEnergy`, `TotalDischargeEnergy`).

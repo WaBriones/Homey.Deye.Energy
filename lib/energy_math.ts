@@ -219,13 +219,16 @@ export interface IBillCycle {
  * Move to the next billing cycle once its start date has come.
  * `closed` is set when a cycle actually ended (the new start is after the old
  * one); a new start on or before the old one is a correction, not a new cycle.
+ * After a cycle ends, the next one is planned for the same day a month later
+ * (meters are read on about the same day each month); the user corrects it
+ * when a bill shows another date.
  */
 export function rollBillCycle(cycle: IBillCycle, today: string): IBillCycle & { closed?: { start: string; end: string } } {
   const next = toIsoDay(cycle.next);
   const start = toIsoDay(cycle.start) || '';
   if (!next) return { start, next: '' };
   if (next > today) return { start, next };
-  if (start && next > start) return { start: next, next: '', closed: { start, end: next } };
+  if (start && next > start) return { start: next, next: sameDayNextMonth(next), closed: { start, end: next } };
   return { start: next, next: '' };
 }
 

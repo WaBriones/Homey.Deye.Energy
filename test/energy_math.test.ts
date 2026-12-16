@@ -176,14 +176,14 @@ test('energyBetween counts from one cycle start to the next', () => {
 test('rollBillCycle waits for a future date, then starts the new cycle', () => {
   const planned = { start: '2026-11-15', next: '2026-12-14' };
   assert.deepStrictEqual(rollBillCycle(planned, '2026-12-13'), planned);
-  assert.deepStrictEqual(rollBillCycle(planned, '2026-12-14'), { start: '2026-12-14', next: '', closed: { start: '2026-11-15', end: '2026-12-14' } });
+  assert.deepStrictEqual(rollBillCycle(planned, '2026-12-14'), { start: '2026-12-14', next: '2027-01-14', closed: { start: '2026-11-15', end: '2026-12-14' } });
   // the date passed while Homey was off: still rolls over, from the planned date
-  assert.deepStrictEqual(rollBillCycle(planned, '2026-12-16'), { start: '2026-12-14', next: '', closed: { start: '2026-11-15', end: '2026-12-14' } });
+  assert.deepStrictEqual(rollBillCycle(planned, '2026-12-16'), { start: '2026-12-14', next: '2027-01-14', closed: { start: '2026-11-15', end: '2026-12-14' } });
 });
 
 test('rollBillCycle: same-day start, corrections and empty values', () => {
   // the action with today's date starts the new cycle at once
-  assert.deepStrictEqual(rollBillCycle({ start: '2026-11-15', next: '17-12-2026' }, '2026-12-17'), { start: '2026-12-17', next: '', closed: { start: '2026-11-15', end: '2026-12-17' } });
+  assert.deepStrictEqual(rollBillCycle({ start: '2026-11-15', next: '17-12-2026' }, '2026-12-17'), { start: '2026-12-17', next: '2027-01-17', closed: { start: '2026-11-15', end: '2026-12-17' } });
   // an earlier date corrects the current start, no cycle ended
   assert.deepStrictEqual(rollBillCycle({ start: '2026-11-16', next: '2026-11-15' }, '2026-11-20'), { start: '2026-11-15', next: '' });
   // no start known yet: just take the date
@@ -191,6 +191,8 @@ test('rollBillCycle: same-day start, corrections and empty values', () => {
   // nothing planned, or an invalid date: keep the start, clear the plan
   assert.deepStrictEqual(rollBillCycle({ start: '2026-11-15', next: '' }, '2026-12-20'), { start: '2026-11-15', next: '' });
   assert.deepStrictEqual(rollBillCycle({ start: '2026-11-15', next: 'soon' }, '2026-12-20'), { start: '2026-11-15', next: '' });
+  // the planned next date is clamped to the end of a shorter month
+  assert.deepStrictEqual(rollBillCycle({ start: '2026-12-31', next: '2027-01-31' }, '2027-01-31').next, '2027-02-28');
 });
 
 test('newCycleStart: the date is the first day of the new cycle, or the last day of the old one', () => {
