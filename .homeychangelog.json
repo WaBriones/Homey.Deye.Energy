@@ -7,5 +7,8 @@
   },
   "1.0.2": {
     "en": "The DeyeCloud login renews itself before it runs out. Devices paired earlier need one sign-in through Repair."
+  },
+  "1.0.3": {
+    "en": "Bill widget: what solar and the battery saved, per bill and for the current cycle, and a button to use the latest bill's rate."
   }
 }

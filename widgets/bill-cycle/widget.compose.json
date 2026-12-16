@@ -34,6 +34,10 @@
     "saveBill": {
       "method": "POST",
       "path": "/bill"
+    },
+    "setRate": {
+      "method": "POST",
+      "path": "/rate"
     }
   }
 }

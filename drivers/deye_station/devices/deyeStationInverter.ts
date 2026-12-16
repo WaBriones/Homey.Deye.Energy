@@ -2,7 +2,7 @@ import DeyeApp from '../../../app';
 import { BATTERY_MODE_CONTROL, BATTERY_PARAMETER, DATA_CENTER, DAYS_OF_WEEK, ENERGY_PATTERN, IDeyeDeviceLatestData, IDeyeDeviceLatestKeyValue, IDeyeStationLatestData, IDeyeStationWithDevice, IDeyeToken, ON_OFF, WORK_MODE } from '../../../lib/deye_api';
 import DeyeStationDevice, { ICapabilityList } from '../device';
 import { IKeyValue } from '../driver';
-import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, tokenExpiry, tokenNeedsRenewal } from '../../../lib/energy_math';
+import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, tokenExpiry, tokenNeedsRenewal } from '../../../lib/energy_math';
 
 export enum LatestDataSource {
   STATION = 'station',
@@ -526,16 +526,16 @@ export default class DeyeStationInverter extends DeyeStationDevice {
 
     const total = this.lastData?.totals?.imported;
     const appDays = typeof total === 'number' ? dailyEnergy(snapshots, total, today) : {};
-    const cloud: { [day: string]: number | null } = { ...(this.getStoreValue('cloudDays') || {}) };
 
-    // days still unknown: not recorded by the app and not asked of the cloud yet
-    const wanted: string[] = [];
-    ranges.forEach(r => {
-      for (let day = r.start; day < r.end && day < today; day = addDays(day, 1)) {
-        if (earliest && day < earliest) continue;
-        if (appDays[day] === undefined && !(day in cloud)) wanted.push(day);
-      }
-    });
+    // DeyeCloud day totals [grid kWh bought, home kWh used] per finished day; null = asked, no row.
+    // (1.0.1 kept only the grid kWh, under 'cloudDays': dropped, read again.)
+    if (this.getStoreValue('cloudDays') !== null && this.getStoreValue('cloudDays') !== undefined) {
+      await this.unsetStoreValue('cloudDays').catch(this.error);
+    }
+    const cloud: { [day: string]: [number | null, number | null] | null } = { ...(this.getStoreValue('cloudDayTotals') || {}) };
+
+    const oldest = ranges.length ? ranges[ranges.length - 1].start : current;
+    const wanted = daysOf(oldest, today).filter(day => !(earliest && day < earliest) && !(day in cloud));
 
     let cloudError: string | null = null;
     if (wanted.length && Date.now() >= this.cloudRetryAt) {
@@ -543,8 +543,7 @@ export default class DeyeStationInverter extends DeyeStationDevice {
         try {
           const rows = await this.api.getStationHistory(this.dataCenter, this.token, this.station.id, 2, run.from, addDays(run.to, 1));
           const got = cloudDaysFromRows(rows, timeZone);
-          // remember days the cloud has no row for too (only finished days), so they are not asked again
-          for (let day = run.from; day <= run.to; day = addDays(day, 1)) cloud[day] = got[day] ?? null;
+          daysOf(run.from, addDays(run.to, 1)).forEach(day => { cloud[day] = got[day] ?? null; });
         } catch (err: any) {
           cloudError = err?.message || String(err);
           this.cloudRetryAt = Date.now() + 10 * 60 * 1000;
@@ -555,25 +554,56 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     }
 
     // clean up: keep only the year shown
-    const oldest = ranges.length ? ranges[ranges.length - 1].start : current;
     Object.keys(cloud).forEach(day => { if (day < oldest) delete cloud[day]; });
-    await this.setStoreValue('cloudDays', cloud).catch(this.error);
+    await this.setStoreValue('cloudDayTotals', cloud).catch(this.error);
     const records = pruneRecords(this.getStoreValue('billHistory'), ranges);
     await this.setStoreValue('billHistory', records).catch(this.error);
 
-    const daily: { [day: string]: number | null } = { ...cloud, ...appDays };
-    const cycles = pastCycleRanges(current, records, earliest, 12).map(r => summarizeCycle(r, daily, this.electricityRate));
+    // grid kWh: the app's own count first, the cloud's for days the app did not see
+    const bought: { [day: string]: number | null } = {};
+    const used: { [day: string]: number | null } = {};
+    Object.entries(cloud).forEach(([day, v]) => { if (v) { bought[day] = v[0]; used[day] = v[1]; } });
+    Object.assign(bought, appDays);
+    // today, live from the inverter
+    const tokens = this.lastData?.dailyTokens;
+    if (tokens && isFinite(tokens.daily_consumption)) used[today] = tokens.daily_consumption;
+
+    const cycles = pastCycleRanges(current, records, earliest, 12).map(r => {
+      const summary = summarizeCycle(r, bought, this.electricityRate);
+      return { ...summary, solar: solarSavings(daysOf(r.start, r.end), used, bought, summary.rate) };
+    });
+
+    // a newer bill rate than the one set: offer it for the current cycle
+    const latest = cycles[0];
+    const rateSuggestion = latest && latest.rateFrom === 'bill' && Math.abs(latest.rate - (this.electricityRate || 0)) >= 0.005
+      ? { rate: latest.rate, bill: latest.end } : null;
 
     return {
       ready: true,
       today,
       currency: this.currency,
       rate: this.electricityRate || 0,
-      current: { start: current, next: toIsoDay(this.nextBillCycleStart) },
+      current: {
+        start: current,
+        next: toIsoDay(this.nextBillCycleStart),
+        solar: solarSavings(daysOf(current, addDays(today, 1)), used, bought, this.electricityRate || 0)
+      },
+      rateSuggestion,
       earliest,
       cloudError,
       cycles
     };
+  }
+
+  /** Set the rate per kWh (from the latest bill, through the bill widget). */
+  async setRate(value: any): Promise<IKeyValue> {
+    const rate = typeof value === 'number' ? value : parseFloat(value);
+    if (!isFinite(rate) || rate <= 0 || rate > 1000) throw new Error(`Not a rate: ${value}`);
+    this.electricityRate = Math.round(rate * 10000) / 10000;
+    await this.setSettings({ electricityRate: this.electricityRate });
+    this.updateEnergyCapabilities(this.lastData);
+    this.emitDashboard();
+    return this.getBillHistory();
   }
 
   /**

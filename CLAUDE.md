@@ -95,7 +95,18 @@ inverter:
   `billCycleStart`. A rollover stores a record with the rate at that time.
   Per-day kWh: the app's own day snapshots first, else DeyeCloud day totals
   (granularity 2, `cloudDaysFromRows`, `dayRuns` of at most 30 days), kept
-  in store `cloudDays` (null = asked, no row). Records and cloud days older
+  in store `cloudDayTotals` as [grid kWh bought, home kWh used] for every
+  finished day of the year shown (null = asked, no row; 1.0.1's
+  `cloudDays` held only the grid kWh and is dropped).
+- Solar savings (1.0.3): per cycle and for the current one,
+  `solarSavings` = home use - grid bought, priced at the cycle's rate
+  (`solar` in each cycle, `current.solar`; today's use is live from the
+  inverter). Shown as a yellow pill in the bill widget. Checked on the
+  owner's Homey: home use per bill matches their pre-solar Meralco usage.
+- Rate from the bill (1.0.3): when the latest past cycle has a billed
+  amount and kWh and that rate differs from the setting, `/history` returns
+  `rateSuggestion` and the widget offers "Use it" (`POST /rate`,
+  `setRate`). Records and cloud days older
   than the 12 cycles shown are pruned. Widget API: `GET /history`,
   `POST /bill` (`{ end, start, lastDay, billedKwh, billedAmount }`). The
   same is on the app Web API at `/api/app/com.briones.deye/bills` (GET and

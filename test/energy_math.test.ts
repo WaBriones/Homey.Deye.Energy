@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, tokenExpiry, tokenNeedsRenewal, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
+import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, tokenExpiry, tokenNeedsRenewal, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log('ok  ' + name); };
@@ -383,8 +383,8 @@ test('summarizeCycle: missing days, billed figures win, then the cycle rate', ()
 });
 
 test('cloudDaysFromRows reads date fields or time stamps; dayRuns groups days', () => {
-  const days = cloudDaysFromRows([{ year: 2026, month: 11, day: 13, purchaseValue: '5.2' }, { timeStamp: Date.UTC(2026, 10, 13, 18), purchaseValue: 4 }, { year: 2026, month: 11, day: 15 }], 'Asia/Manila');
-  assert.deepStrictEqual(days, { '2026-11-13': 5.2, '2026-11-14': 4 });
+  const days = cloudDaysFromRows([{ year: 2026, month: 11, day: 13, purchaseValue: '5.2', consumptionValue: 30 }, { timeStamp: Date.UTC(2026, 10, 13, 18), purchaseValue: 4 }, { year: 2026, month: 11, day: 15 }], 'Asia/Manila');
+  assert.deepStrictEqual(days, { '2026-11-13': [5.2, 30], '2026-11-14': [4, null] });
   assert.deepStrictEqual(dayRuns(['2026-11-03', '2026-11-01', '2026-11-02', '2026-11-05'], 2), [{ from: '2026-11-01', to: '2026-11-02' }, { from: '2026-11-03', to: '2026-11-03' }, { from: '2026-11-05', to: '2026-11-05' }]);
 });
 
@@ -398,6 +398,14 @@ test('tokenExpiry reads the exp claim; tokenNeedsRenewal within 7 days', () => {
   assert.strictEqual(tokenNeedsRenewal(1799998815000, 1799998815000 - 8 * 86400000), false);
   assert.strictEqual(tokenNeedsRenewal(1799998815000, 1799998815000 - 6 * 86400000), true);
   assert.strictEqual(tokenNeedsRenewal(null, Date.now()), false);
+});
+
+test('solarSavings: home use minus grid, priced; missing days left out', () => {
+  const days = daysOf('2026-11-13', '2026-11-16');
+  assert.deepStrictEqual(days, ['2026-11-13', '2026-11-14', '2026-11-15']);
+  const s = solarSavings(days, { '2026-11-13': 30, '2026-11-14': 20 }, { '2026-11-13': 5, '2026-11-14': 25, '2026-11-15': 1 }, 10);
+  assert.deepStrictEqual(s, { kwh: 25, cost: 250, share: 50, missingDays: 1 });
+  assert.strictEqual(solarSavings(days, {}, {}, 10), null);
 });
 
 console.log(`\n${n} tests passed`);
