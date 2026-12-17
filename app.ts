@@ -63,13 +63,6 @@ export default class DeyeApp extends Homey.App {
     return device.saveBill(body || {});
   }
 
-  /** Set the rate per kWh (the bill widget's "use this rate"). */
-  async setRate(rate: any) {
-    const device = this.dashboardDevice();
-    if (!device) throw new Error('No Deye inverter in Homey.');
-    return device.setRate(rate);
-  }
-
   /** The DeyeCloud token's expiry and whether it can renew itself (no secrets). */
   tokenStatus() {
     const device = this.dashboardDevice();

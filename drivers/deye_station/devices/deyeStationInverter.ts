@@ -575,11 +575,6 @@ export default class DeyeStationInverter extends DeyeStationDevice {
       return { ...summary, use, solar: solarSavings(days, used, bought, summary.rate) };
     });
 
-    // a newer bill rate than the one set: offer it for the current cycle
-    const latest = cycles[0];
-    const rateSuggestion = latest && latest.rateFrom === 'bill' && Math.abs(latest.rate - (this.electricityRate || 0)) >= 0.005
-      ? { rate: latest.rate, bill: latest.end } : null;
-
     return {
       ready: true,
       today,
@@ -590,22 +585,10 @@ export default class DeyeStationInverter extends DeyeStationDevice {
         next: toIsoDay(this.nextBillCycleStart),
         solar: solarSavings(daysOf(current, addDays(today, 1)), used, bought, this.electricityRate || 0)
       },
-      rateSuggestion,
       earliest,
       cloudError,
       cycles
     };
-  }
-
-  /** Set the rate per kWh (from the latest bill, through the bill widget). */
-  async setRate(value: any): Promise<IKeyValue> {
-    const rate = typeof value === 'number' ? value : parseFloat(value);
-    if (!isFinite(rate) || rate <= 0 || rate > 1000) throw new Error(`Not a rate: ${value}`);
-    this.electricityRate = Math.round(rate * 10000) / 10000;
-    await this.setSettings({ electricityRate: this.electricityRate });
-    this.updateEnergyCapabilities(this.lastData);
-    this.emitDashboard();
-    return this.getBillHistory();
   }
 
   /**
@@ -661,6 +644,20 @@ export default class DeyeStationInverter extends DeyeStationDevice {
       billedAmount: 'billedAmount' in body ? billedAmount : (rec.billedAmount ?? null)
     });
     await this.setStoreValue('billHistory', records);
+
+    // the latest bill's rate (amount / kWh) is the best guess for the current cycle
+    const saved = records.find(r => r.end === newEnd) as IBillRecord;
+    const isLatest = newEnd === toIsoDay(this.billCycleStart);
+    if (isLatest && saved.billedKwh && saved.billedAmount && saved.billedKwh > 0) {
+      const rate = Math.round(saved.billedAmount / saved.billedKwh * 100) / 100;
+      if (Math.abs(rate - (this.electricityRate || 0)) >= 0.005) {
+        this.electricityRate = rate;
+        await this.setSettings({ electricityRate: rate });
+        this.log(`Rate set from the latest bill: ${rate}`);
+        this.updateEnergyCapabilities(this.lastData);
+      }
+    }
+
     this.emitDashboard();
     return this.getBillHistory();
   }
