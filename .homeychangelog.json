@@ -10,5 +10,11 @@
   },
   "1.0.3": {
     "en": "Bill widget: what solar and the battery saved, per bill and for the current cycle, and a button to use the latest bill's rate."
+  },
+  "1.0.4": {
+    "en": "Bill widget: past bills chart each day's home use, split into what came from the grid and from solar and the battery, with a legend and scale; tap a day for its figures. Entering the latest bill sets the rate from it, without asking."
+  },
+  "1.0.5": {
+    "en": "Bill widget: home use split into solar, battery and grid, per day and in the savings."
   }
 }
