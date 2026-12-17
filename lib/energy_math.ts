@@ -680,9 +680,9 @@ export function summarizeCycle(range: ICycleRange, daily: { [day: string]: numbe
   };
 }
 
-/** Grid kWh bought and kWh the home used, per local day, from DeyeCloud day rows (granularity 2). */
-export function cloudDaysFromRows(rows: any[] | undefined, timeZone?: string): { [day: string]: [number | null, number | null] } {
-  const out: { [day: string]: [number | null, number | null] } = {};
+/** Grid kWh bought, kWh the home used and kWh the battery discharged, per local day, from DeyeCloud day rows (granularity 2). */
+export function cloudDaysFromRows(rows: any[] | undefined, timeZone?: string): { [day: string]: [number | null, number | null, number | null] } {
+  const out: { [day: string]: [number | null, number | null, number | null] } = {};
   (rows || []).forEach(r => {
     let day: string | null = null;
     const y = Number(r?.year), m = Number(r?.month), d = Number(r?.day);
@@ -693,9 +693,18 @@ export function cloudDaysFromRows(rows: any[] | undefined, timeZone?: string): {
     }
     const t = totalsFromDayRow(r);
     const ok = (v: number | null) => (v !== null && v >= 0 ? v : null);
-    if (day && (ok(t.buy) !== null || ok(t.consumption) !== null)) out[day] = [ok(t.buy), ok(t.consumption)];
+    if (day && (ok(t.buy) !== null || ok(t.consumption) !== null)) out[day] = [ok(t.buy), ok(t.consumption), ok(t.discharge)];
   });
   return out;
+}
+
+/** Where one day's home use came from, in kWh: the grid, the battery, solar directly. */
+export function daySources(use: number | null | undefined, bought: number | null | undefined, discharged: number | null | undefined): { grid: number; battery: number; solar: number } | null {
+  if (typeof use !== 'number' || !isFinite(use) || typeof bought !== 'number' || !isFinite(bought)) return null;
+  const grid = Math.min(Math.max(0, bought), Math.max(0, use));
+  const own = Math.max(0, use - grid);
+  const battery = typeof discharged === 'number' && isFinite(discharged) ? Math.min(own, Math.max(0, discharged)) : 0;
+  return { grid: round3(grid), battery: round3(battery), solar: round3(own - battery) };
 }
 
 export interface ISolarSavings {
@@ -703,25 +712,39 @@ export interface ISolarSavings {
   cost: number;         // that energy at the cycle's rate
   share: number | null; // percent of the home's use
   missingDays: number;  // days without the home's use
+  solarKwh: number;     // of kwh: used straight from the panels
+  batteryKwh: number;   // of kwh: from the battery
+  solarCost: number;
+  batteryCost: number;
 }
 
 /**
  * What solar and the battery saved over some days: the home's use minus the
- * grid energy bought, priced at `rate`. Days without both figures are left
- * out and counted as missing.
+ * grid energy bought, priced at `rate`, split into the battery's discharge
+ * and solar used directly (`daySources`). Days without both use and grid
+ * figures are left out and counted as missing.
  */
-export function solarSavings(days: string[], use: { [day: string]: number | null | undefined }, bought: { [day: string]: number | null | undefined }, rate: number): ISolarSavings | null {
-  let kwh = 0, total = 0, missing = 0;
+export function solarSavings(days: string[], use: { [day: string]: number | null | undefined }, bought: { [day: string]: number | null | undefined }, rate: number, discharged: { [day: string]: number | null | undefined } = {}): ISolarSavings | null {
+  let solar = 0, battery = 0, total = 0, missing = 0;
   days.forEach(day => {
-    const u = use[day], b = bought[day];
-    if (typeof u === 'number' && isFinite(u) && typeof b === 'number' && isFinite(b)) {
-      kwh += Math.max(0, u - b);
-      total += u;
-    } else missing++;
+    const src = daySources(use[day], bought[day], discharged[day]);
+    if (!src) { missing++; return; }
+    solar += src.solar;
+    battery += src.battery;
+    total += src.grid + src.solar + src.battery;
   });
   if (missing === days.length) return null;
-  kwh = round3(kwh);
-  return { kwh, cost: cost(kwh, rate), share: total > 0 ? Math.round(kwh / total * 1000) / 10 : null, missingDays: missing };
+  const kwh = round3(solar + battery);
+  return {
+    kwh,
+    cost: cost(kwh, rate),
+    share: total > 0 ? Math.round(kwh / total * 1000) / 10 : null,
+    missingDays: missing,
+    solarKwh: round3(solar),
+    batteryKwh: round3(battery),
+    solarCost: cost(solar, rate),
+    batteryCost: cost(battery, rate)
+  };
 }
 
 /** Every day from `start` up to (not including) `end`. */
