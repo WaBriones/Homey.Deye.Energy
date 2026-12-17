@@ -101,7 +101,10 @@ inverter:
 - Solar savings (1.0.3): per cycle and for the current one,
   `solarSavings` = home use - grid bought, priced at the cycle's rate
   (`solar` in each cycle, `current.solar`; today's use is live from the
-  inverter). Shown as a yellow pill in the bill widget. Checked on the
+  inverter). Shown as a yellow pill in the bill widget. Since 1.0.4 each cycle also has
+  `use` (home kWh per day) and the past-bill chart stacks grid (blue) under
+  solar & battery (amber) per day, with a legend, a kWh scale (`niceMax`)
+  and tap-a-day figures; before, it showed only grid kWh with no legend. Checked on the
   owner's Homey: home use per bill matches their pre-solar Meralco usage.
 - Rate from the bill (1.0.3): when the latest past cycle has a billed
   amount and kWh and that rate differs from the setting, `/history` returns

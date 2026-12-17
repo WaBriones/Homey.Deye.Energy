@@ -570,7 +570,9 @@ export default class DeyeStationInverter extends DeyeStationDevice {
 
     const cycles = pastCycleRanges(current, records, earliest, 12).map(r => {
       const summary = summarizeCycle(r, bought, this.electricityRate);
-      return { ...summary, solar: solarSavings(daysOf(r.start, r.end), used, bought, summary.rate) };
+      const days = daysOf(r.start, r.end);
+      const use = days.map(day => (typeof used[day] === 'number' && isFinite(used[day] as number) ? Math.round((used[day] as number) * 1000) / 1000 : null));
+      return { ...summary, use, solar: solarSavings(days, used, bought, summary.rate) };
     });
 
     // a newer bill rate than the one set: offer it for the current cycle

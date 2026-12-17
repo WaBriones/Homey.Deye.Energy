@@ -125,12 +125,24 @@
       #p-cap { font-size: 11px; color: var(--light); }
       #p-amount { font-size: 28px; line-height: 34px; font-weight: 700; }
       #p-sub { font-size: 12px; color: var(--light); }
-      #p-chart .bar { fill: url(#pgrad); }
+      #p-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; line-height: 16px; }
+      #p-chart-title { font-weight: 600; }
+      #p-legend { display: flex; gap: 10px; color: var(--light); white-space: nowrap; }
+      #p-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+      .k-grid { background: #3b82f6; }
+      .k-solar { background: #f59e0b; }
+      #p-chart .grid { fill: #3b82f6; }
+      #p-chart .sol { fill: #f59e0b; }
       #p-chart .gap { fill: none; stroke: var(--light); stroke-opacity: 0.45; stroke-dasharray: 2 2; }
-      #p-chart .avg { stroke: var(--light); stroke-dasharray: 3 3; stroke-width: 1; }
-      #p-chart text { fill: var(--light); font-size: 9px; }
+      #p-chart .rule { stroke: var(--light); stroke-opacity: 0.25; stroke-width: 0.5; }
+      #p-chart text { fill: var(--light); font-size: 8px; }
+      #p-chart .hit { fill: transparent; cursor: pointer; }
+      #p-chart .day { transition: opacity 0.2s ease; }
+      #p-chart.picking .day { opacity: 0.35; }
+      #p-chart.picking .day.on { opacity: 1; }
       #p-chart .grow { transform-box: fill-box; transform-origin: bottom; animation: grow 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
-      @keyframes grow { from { transform: scaleY(0); } }
+      #p-day { text-align: center; font-size: 12px; line-height: 16px; min-height: 16px; color: var(--light); }
+      #p-day b { color: var(--homey-text-color, #1d1d1f); font-weight: 600; }
       #p-note { text-align: center; font-size: 12px; line-height: 16px; color: var(--light); }
       #p-note b { color: var(--homey-text-color, #1d1d1f); font-weight: 600; }
       .up { color: #ef4444; }
@@ -256,15 +268,14 @@
           <div id="p-sub"></div>
         </div>
         <div id="p-solar" class="solar"></div>
-        <svg id="p-chart" viewBox="0 0 240 96" role="img" aria-label="Grid energy per day">
-          <defs>
-            <linearGradient id="pgrad" x1="0" y1="1" x2="0" y2="0">
-              <stop offset="0" stop-color="#3b82f6" />
-              <stop offset="1" stop-color="#22c55e" />
-            </linearGradient>
-          </defs>
+        <div id="p-chart-head">
+          <span id="p-chart-title">Daily use, kWh</span>
+          <span id="p-legend"><span><i class="k-grid"></i>Meralco</span><span id="k-solar"><i class="k-solar"></i>Solar &amp; battery</span></span>
+        </div>
+        <svg id="p-chart" viewBox="0 0 240 100" role="img" aria-label="Home use per day">
           <g id="p-bars"></g>
         </svg>
+        <div id="p-day"></div>
         <div id="p-note"></div>
         <div id="p-tiles" class="tiles">
           <div class="tile"><b id="p-days">-</b><span>Days</span></div>
@@ -468,37 +479,87 @@
         return el;
       }
 
+      function niceMax(v) {
+        var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
+        var steps = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+        for (var i = 0; i < steps.length; i++) if (steps[i] * p >= v) return steps[i] * p;
+        return 10 * p;
+      }
+
+      var DAY_NAME = { weekday: 'short', month: 'short', day: 'numeric' };
+
+      function dayLine(c, i) {
+        var p = addDays(c.start, i).split('-').map(Number);
+        var name = new Date(p[0], p[1] - 1, p[2]).toLocaleDateString(undefined, DAY_NAME);
+        var grid = c.daily[i], use = c.use ? c.use[i] : null;
+        var el = $('p-day');
+        el.textContent = '';
+        var b = document.createElement('b'); b.textContent = name; el.appendChild(b);
+        var parts = [];
+        if (use !== null) parts.push('home ' + kwh(use));
+        if (grid !== null) parts.push('Meralco ' + kwh(grid));
+        if (use !== null && grid !== null) parts.push('solar & battery ' + kwh(Math.max(0, use - grid)));
+        el.appendChild(document.createTextNode(' · ' + (parts.length ? parts.join(' · ') : 'no data')));
+      }
+
+      // one stacked bar per day: grid energy at the bottom, solar & battery on top
       function drawBars(c, animated) {
-        var g = $('p-bars');
+        var svg = $('p-chart'), g = $('p-bars');
         while (g.firstChild) g.removeChild(g.firstChild);
+        svg.classList.remove('picking');
         var n = c.daily.length;
         if (!n) return;
-        var top = 6, base = 78, w = 240 / n;
-        var known = c.daily.filter(function (v) { return v !== null; });
-        var max = Math.max.apply(null, known.concat([0.1]));
-        c.daily.forEach(function (v, i) {
-          var x = i * w + w * 0.15, bw = Math.max(1, w * 0.7);
-          if (v === null) {
-            g.appendChild(svgEl('rect', { class: 'gap', x: x.toFixed(1), y: base - 8, width: bw.toFixed(1), height: 8, rx: 1.5 }));
-            return;
-          }
-          var h = Math.max(v > 0 ? 1.5 : 0, (base - top) * v / max);
-          var bar = svgEl('rect', { class: 'bar' + (animated ? ' grow' : ''), x: x.toFixed(1), y: (base - h).toFixed(1), width: bw.toFixed(1), height: h.toFixed(1), rx: Math.min(2, bw / 2).toFixed(1) });
-          if (animated) bar.style.animationDelay = (i * 18) + 'ms';
-          var tip = svgEl('title', {});
-          tip.textContent = day(addDays(c.start, i)) + ': ' + kwh(v);
-          bar.appendChild(tip);
-          g.appendChild(bar);
+        var use = c.use || [];
+        var hasUse = use.some(function (v) { return v !== null; });
+        $('p-chart-title').textContent = hasUse ? 'Daily use, kWh' : 'Bought from Meralco, kWh per day';
+        $('k-solar').style.display = hasUse ? '' : 'none';
+        $('p-day').textContent = 'Tap a day for its figures';
+
+        var left = 24, top = 6, base = 84, w = (240 - left) / n;
+        var tallest = 0.1;
+        for (var i = 0; i < n; i++) tallest = Math.max(tallest, c.daily[i] || 0, use[i] || 0);
+        var max = niceMax(tallest);
+        var y = function (v) { return base - (base - top) * v / max; };
+
+        [max, max / 2, 0].forEach(function (v) {
+          g.appendChild(svgEl('line', { class: 'rule', x1: left, x2: 240, y1: y(v).toFixed(1), y2: y(v).toFixed(1) }));
+          var t = svgEl('text', { x: left - 4, y: (y(v) + 3).toFixed(1), 'text-anchor': 'end' });
+          t.textContent = v === 0 ? '0' : number(v, v % 1 ? 1 : 0);
+          g.appendChild(t);
         });
-        if (known.length) {
-          var avg = known.reduce(function (a, b) { return a + b; }, 0) / known.length;
-          var y = (base - (base - top) * avg / max).toFixed(1);
-          g.appendChild(svgEl('line', { class: 'avg', x1: 0, x2: 240, y1: y, y2: y }));
-        }
-        var left = svgEl('text', { x: 0, y: 92 }); left.textContent = day(c.start);
-        var right = svgEl('text', { x: 240, y: 92, 'text-anchor': 'end' }); right.textContent = day(c.lastDay);
-        var peak = svgEl('text', { x: 120, y: 92, 'text-anchor': 'middle' }); peak.textContent = 'peak ' + kwh(max);
-        g.appendChild(left); g.appendChild(right); if (known.length) g.appendChild(peak);
+
+        for (var j = 0; j < n; j++) (function (i) {
+          var x = left + i * w + w * 0.15, bw = Math.max(1, w * 0.7);
+          var grid = c.daily[i], total = use[i];
+          var day = svgEl('g', { class: 'day' });
+          if (grid === null && total === null) {
+            day.appendChild(svgEl('rect', { class: 'gap', x: x.toFixed(1), y: base - 8, width: bw.toFixed(1), height: 8, rx: 1.5 }));
+          } else {
+            var gv = grid || 0, tv = Math.max(gv, total === null ? gv : total);
+            var bars = svgEl('g', { class: animated ? 'grow' : '' });
+            if (animated) bars.style.animationDelay = (i * 18) + 'ms';
+            if (tv > gv) bars.appendChild(svgEl('rect', { class: 'sol', x: x.toFixed(1), y: y(tv).toFixed(1), width: bw.toFixed(1), height: (y(gv) - y(tv)).toFixed(1) }));
+            if (gv > 0) bars.appendChild(svgEl('rect', { class: 'grid', x: x.toFixed(1), y: y(gv).toFixed(1), width: bw.toFixed(1), height: Math.max(1, base - y(gv)).toFixed(1) }));
+            day.appendChild(bars);
+          }
+          var hit = svgEl('rect', { class: 'hit', x: (left + i * w).toFixed(1), y: 0, width: w.toFixed(2), height: base + 2 });
+          hit.addEventListener('click', function () {
+            Array.prototype.forEach.call(g.querySelectorAll('.day'), function (d) { d.classList.remove('on'); });
+            day.classList.add('on');
+            svg.classList.add('picking');
+            dayLine(c, i);
+          });
+          day.appendChild(hit);
+          g.appendChild(day);
+        })(j);
+
+        var mid = Math.floor((n - 1) / 2);
+        [[0, 'start'], [mid, 'middle'], [n - 1, 'end']].forEach(function (a) {
+          var x = a[1] === 'start' ? left : (a[1] === 'end' ? 240 : left + (a[0] + 0.5) * w);
+          var t = svgEl('text', { x: x.toFixed(1), y: 96, 'text-anchor': a[1] });
+          t.textContent = day(addDays(c.start, a[0]));
+          g.appendChild(t);
+        });
       }
 
       function billedOrCounted(c) {
