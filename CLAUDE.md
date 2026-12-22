@@ -121,7 +121,7 @@ Accumulators and day snapshots live in the inverter device's store
 
 ## Status
 
-- Compiles, passes `homey app validate --level publish`, 55 unit tests pass.
+- Compiles, passes `homey app validate --level publish`, 58 unit tests pass.
 - Past bills (1.0.1) checked only in a browser with a mocked Homey. The
   DeyeCloud day totals over a multi-day range (granularity 2) are NOT yet
   seen on the real Homey: check `GET /api/app/com.briones.deye/bills`.
@@ -232,6 +232,16 @@ Accumulators and day snapshots live in the inverter device's store
 - A widget without both preview PNGs makes `homey app build` stop half way: do
   not install `.homeybuild` after a failed validate or build (it took the app
   down for a few minutes on 2026-12-22).
+
+- Solar alerts (1.2.0, 2026-12-22): trigger `battery_will_not_fill` (from 75
+  minutes past the sun's peak, when `forecastPeakLevel` is under the setting
+  `batteryEnough`, 80%; replaying 11 to 22 December it fired on 4 days, all of
+  which stayed under 80%). It and `solar_going_to_waste` carry a ready-made
+  `message` token; `room` is the load that fits on spare solar within 90% of
+  the inverter's rated power. `POST /alerts/test` with `{ which: 'waste' |
+  'short' }` starts either trigger with sample figures. The owner's Homey has a
+  push Flow for each; in a standard Flow made over the API a trigger token is
+  written `[[message]]`.
 
 ## Conventions
 

@@ -880,6 +880,47 @@ export function minutesToLevel(o: { soc: number; target: number; kwh: number; so
   return null;
 }
 
+/** Whether the sun is at least `minutes` past its highest point today, and still up. */
+export function pastPeak(now: Date, lat: number, lng: number, minutes: number): boolean {
+  const before = sunHeight(new Date(now.getTime() - 2 * minutes * 60000), lat, lng);
+  const h = sunHeight(now, lat, lng);
+  return h > 0 && before >= h;
+}
+
+/** The highest charge (%) the battery will reach today at the present pace, solar following the sun's height. */
+export function forecastPeakLevel(o: { soc: number; kwh: number; solar: number; load: number; now: Date; lat: number; lng: number }): number {
+  const height = sunHeight(o.now, o.lat, o.lng);
+  let soc = o.soc, best = o.soc;
+  if (height < 0.05) return Math.round(best);
+  for (let m = 0; m < 720; m += 5) {
+    const h = sunHeight(new Date(o.now.getTime() + m * 60000), o.lat, o.lng);
+    if (h <= 0) break;
+    soc += (o.solar * h / height - o.load) / 1000 * 5 / 60 / o.kwh * 100;
+    best = Math.max(best, soc);
+  }
+  return Math.round(Math.min(100, best));
+}
+
+const inKw = (w: number) => (Math.round(w / 100) / 10).toFixed(1);
+
+/** Load (W) that can be added on solar alone without passing the inverter's rated power, with a 10% margin. */
+export function roomForLoads(spare: number | null, output: number | null, rated: number | null): number {
+  const headroom = output !== null && rated ? rated * 0.9 - Math.max(0, output) : Infinity;
+  return Math.max(0, Math.round(Math.min(spare || 0, headroom)));
+}
+
+/** The text of the 'heavy loads are fine now' alert. */
+export function heavyLoadMessage(soc: number, room: number, held: boolean): string {
+  if (held) return `Battery ${Math.round(soc)}% and solar is being held back. Good time for heavy loads: add an AC or the laundry, one at a time.`;
+  return `Battery ${Math.round(soc)}% with solar to spare. Safe to run heavy loads: you can add up to about ${inKw(room)} kW, like another AC.`;
+}
+
+/** The text of the 'battery will not fill today' reminder. */
+export function saveBatteryMessage(soc: number, peak: number, load: number): string {
+  const heading = peak > Math.round(soc) ? `on course for only about ${peak}% today` : 'and no longer filling';
+  return `The sun is past its peak. Battery ${Math.round(soc)}%, ${heading}; the home is using ${inKw(load)} kW. Turn off an AC you don't need to save it for tonight.`;
+}
+
 export interface IStringSample { at: number; pv1: number; pv2: number }
 
 /** Keep the samples of the last `minutes`. */

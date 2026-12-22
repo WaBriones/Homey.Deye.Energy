@@ -103,6 +103,22 @@
         }
       },
       {
+        "id": "batteryEnough",
+        "type": "number",
+        "label": {
+          "en": "Remind me to save the battery below"
+        },
+        "value": 80,
+        "min": 10,
+        "max": 100,
+        "units": {
+          "en": "%"
+        },
+        "hint": {
+          "en": "If the battery is on course for less than this once the sun is past its peak, the Flow trigger 'The sun is past its peak and the battery will not fill' starts."
+        }
+      },
+      {
         "id": "gridVoltageLow",
         "type": "number",
         "label": {

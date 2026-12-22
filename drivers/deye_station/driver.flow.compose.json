@@ -203,6 +203,22 @@
       },
       "tokens": [
         {
+          "name": "message",
+          "title": {
+            "en": "Ready-made message"
+          },
+          "type": "string",
+          "example": "Battery 81% with solar to spare. Safe to run heavy loads: you can add up to about 5.3 kW, like another AC."
+        },
+        {
+          "name": "room",
+          "title": {
+            "en": "Load that can be added (W)"
+          },
+          "type": "number",
+          "example": 4200
+        },
+        {
           "name": "spare",
           "title": {
             "en": "Spare solar (W)"
@@ -225,6 +241,51 @@
           },
           "type": "number",
           "example": 40
+        }
+      ]
+    },
+    {
+      "id": "battery_will_not_fill",
+      "highlight": true,
+      "title": {
+        "en": "The sun is past its peak and the battery will not fill"
+      },
+      "$filter": "class=other",
+      "hint": {
+        "en": "From 75 minutes after the sun's highest point, when the battery is on course for less than 80% today (change it in the device's settings): a good moment to turn things off. At most once a day. Only available if data source is set to 'Device'!"
+      },
+      "tokens": [
+        {
+          "name": "message",
+          "title": {
+            "en": "Ready-made message"
+          },
+          "type": "string",
+          "example": "The sun is past its peak. Battery 62%, on course for only about 70% today; the home is using 2.6 kW. Turn off an AC you don't need to save it for tonight."
+        },
+        {
+          "name": "battery",
+          "title": {
+            "en": "Battery charge (%)"
+          },
+          "type": "number",
+          "example": 62
+        },
+        {
+          "name": "forecast",
+          "title": {
+            "en": "Highest charge expected today (%)"
+          },
+          "type": "number",
+          "example": 70
+        },
+        {
+          "name": "load",
+          "title": {
+            "en": "Home use (W)"
+          },
+          "type": "number",
+          "example": 2600
         }
       ]
     },

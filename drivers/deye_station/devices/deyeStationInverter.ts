@@ -2,7 +2,7 @@ import DeyeApp from '../../../app';
 import { BATTERY_MODE_CONTROL, BATTERY_PARAMETER, DATA_CENTER, DAYS_OF_WEEK, ENERGY_PATTERN, IDeyeDeviceLatestData, IDeyeDeviceLatestKeyValue, IDeyeStationLatestData, IDeyeStationWithDevice, IDeyeToken, ON_OFF, WORK_MODE } from '../../../lib/deye_api';
 import DeyeStationDevice, { ICapabilityList } from '../device';
 import { IKeyValue } from '../driver';
-import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, IReadings, IStringSample, readings, chargeLimitW, solarHeldBack, chargeKwh, minutesToLevel, recentSamples, stringGap, latch, batteryWear, rateSolarDay, productionFromRows } from '../../../lib/energy_math';
+import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, IReadings, IStringSample, readings, chargeLimitW, solarHeldBack, chargeKwh, minutesToLevel, recentSamples, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, latch, sunHeight, batteryWear, rateSolarDay, productionFromRows } from '../../../lib/energy_math';
 
 export enum LatestDataSource {
   STATION = 'station',
@@ -473,11 +473,22 @@ export default class DeyeStationInverter extends DeyeStationDevice {
 
     // half an hour's average, so one cloud does not swing the estimate
     let minutes: number | null = null;
+    let peak: number | null = null;
+    let meanLoad = 0;
     const kwh = chargeKwh(r.capacityAh);
     const lat = Number(this.station?.locationLat), lng = Number(this.station?.locationLng);
     if (r.soc !== null && kwh && this.samples.length && isFinite(lat) && isFinite(lng)) {
       const mean = (k: 'solar' | 'load') => this.samples.reduce((s, x) => s + x[k], 0) / this.samples.length;
-      minutes = minutesToLevel({ soc: r.soc, target: 90, kwh, solar: mean('solar'), load: mean('load'), now: new Date(at), lat, lng });
+      const now = { soc: r.soc, kwh, solar: mean('solar'), load: mean('load'), now: new Date(at), lat, lng };
+      meanLoad = now.load;
+      minutes = minutesToLevel({ ...now, target: 90 });
+      // from 75 minutes past the sun's peak until the last low sun, when turning things off still helps
+      const window = pastPeak(now.now, lat, lng, 75) && sunHeight(now.now, lat, lng) > 0.25;
+      if (window && this.samples.length >= 3) peak = forecastPeakLevel(now);
+    }
+    if (peak !== null && peak < (this.getSetting('batteryEnough') ?? 80) && !held && r.soc !== null) {
+      const soc = r.soc, best = peak;
+      this.oncePerDay('short', today, () => this.driver.batteryShort_card.trigger(this, { message: saveBatteryMessage(soc, best, meanLoad), battery: soc, forecast: best, load: Math.round(meanLoad) }, {}));
     }
 
     if (held) this.countHeldBack(today, at);
@@ -498,8 +509,10 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     const gap = stringGap(this.stringSamples);
     const lead = this.getSetting('wasteLeadMinutes') ?? 45;
     const sunny = r.solar !== null && r.solar > 500;
-    if (sunny && (held || (minutes !== null && minutes <= lead && (spare || 0) >= 500))) {
-      this.oncePerDay('waste', today, () => this.driver.solarWaste_card.trigger(this, { spare: spare || 0, battery: r.soc || 0, minutes: minutes || 0 }, {}));
+    const room = roomForLoads(spare, r.output, r.rated);
+    if (sunny && r.soc !== null && (held || (minutes !== null && minutes <= lead && room >= 1000))) {
+      const message = heavyLoadMessage(r.soc, room, held);
+      this.oncePerDay('waste', today, () => this.driver.solarWaste_card.trigger(this, { message, room, spare: spare || 0, battery: r.soc || 0, minutes: minutes || 0 }, {}));
     }
     if (gap !== null && gap >= 25) {
       this.oncePerDay('strings', today, () => this.driver.stringsDiffer_card.trigger(this, { pv1: r.pv1 || 0, pv2: r.pv2 || 0, gap }, {}));
@@ -540,6 +553,21 @@ export default class DeyeStationInverter extends DeyeStationDevice {
       inverter: { load, power: r.output, rated: r.rated, temp: Math.max(r.dcTemp ?? -99, r.acTemp ?? -99), warn: this.loadHigh || Math.max(r.dcTemp ?? 0, r.acTemp ?? 0) >= 80 },
       grid: { voltage: volts, low, high, outage: latest.grid_available === false, warn: latest.grid_available === false || this.voltageLow || this.voltageHigh }
     };
+  }
+
+  /** Start one of the two solar alerts now with sample figures, to try out a Flow. */
+  async testAlert(which: any): Promise<IKeyValue> {
+    if (which === 'waste') {
+      const tokens = { message: 'Test: ' + heavyLoadMessage(81, 4700, false), room: 4700, spare: 5300, battery: 81, minutes: 40 };
+      await this.driver.solarWaste_card.trigger(this, tokens, {});
+      return tokens;
+    }
+    if (which === 'short') {
+      const tokens = { message: 'Test: ' + saveBatteryMessage(58, 64, 2300), battery: 58, forecast: 64, load: 2300 };
+      await this.driver.batteryShort_card.trigger(this, tokens, {});
+      return tokens;
+    }
+    throw new Error("which must be 'waste' or 'short'");
   }
 
   /** Run a trigger at most once a day, also across app restarts. */

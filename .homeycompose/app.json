@@ -1,6 +1,6 @@
 {
   "id": "com.briones.deye",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "compatibility": ">=12.5.0",
   "sdk": 3,
   "brandColor": "#005CB9",
@@ -71,6 +71,10 @@
     "getSolarReport": {
       "method": "GET",
       "path": "/solar"
+    },
+    "testAlert": {
+      "method": "POST",
+      "path": "/alerts/test"
     }
   }
 }

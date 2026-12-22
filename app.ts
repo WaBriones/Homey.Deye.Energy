@@ -90,6 +90,13 @@ export default class DeyeApp extends Homey.App {
     return device.getInverterReadings(date);
   }
 
+  /** Start a solar alert Flow with sample figures. */
+  async testAlert(which: any) {
+    const device = this.dashboardDevice();
+    if (!device) throw new Error('No Deye inverter in Homey.');
+    return device.testAlert(which);
+  }
+
   /** Push fresh data to open widgets. */
   emitDashboard(device: DeyeStationInverter) {
     if (this.dashboardDevice() !== device) return;

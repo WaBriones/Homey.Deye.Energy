@@ -21,6 +21,7 @@ export default class DeyeStationDriver extends Homey.Driver {
   dailyDataUpdated_card!: Homey.FlowCardTriggerDevice;
   billCycleEnded_card!: Homey.FlowCardTriggerDevice;
   solarWaste_card!: Homey.FlowCardTriggerDevice;
+  batteryShort_card!: Homey.FlowCardTriggerDevice;
   stringsDiffer_card!: Homey.FlowCardTriggerDevice;
   gridVoltage_card!: Homey.FlowCardTriggerDevice;
   inverterLoad_card!: Homey.FlowCardTriggerDevice;
@@ -56,6 +57,7 @@ export default class DeyeStationDriver extends Homey.Driver {
     this.dailyDataUpdated_card = this.homey.flow.getDeviceTriggerCard('daily_data_updated');
     this.billCycleEnded_card = this.homey.flow.getDeviceTriggerCard('bill_cycle_ended');
     this.solarWaste_card = this.homey.flow.getDeviceTriggerCard('solar_going_to_waste');
+    this.batteryShort_card = this.homey.flow.getDeviceTriggerCard('battery_will_not_fill');
     this.stringsDiffer_card = this.homey.flow.getDeviceTriggerCard('pv_strings_differ');
     this.gridVoltage_card = this.homey.flow.getDeviceTriggerCard('grid_voltage_out_of_range');
     this.inverterLoad_card = this.homey.flow.getDeviceTriggerCard('inverter_load_high');

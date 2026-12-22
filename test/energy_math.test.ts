@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, readings, chargeLimitW, solarHeldBack, sunHeight, minutesToLevel, stringGap, latch, batteryWear, rateSolarDay, productionFromRows, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
+import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, readings, chargeLimitW, solarHeldBack, sunHeight, minutesToLevel, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, latch, batteryWear, rateSolarDay, productionFromRows, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log('ok  ' + name); };
@@ -459,6 +459,31 @@ test('stringGap needs 90 minutes and enough sun', () => {
   assert.strictEqual(stringGap(s(10, 3000, 1500)), null);
   assert.strictEqual(stringGap(s(24, 3000, 1500)), 50);
   assert.strictEqual(stringGap(s(24, 400, 200)), null);
+});
+
+test('pastPeak: solar noon in Manila on 22 December is about 11:54', () => {
+  const at = (t: string) => pastPeak(new Date(`2026-12-22T${t}:00+08:00`), 14.45, 121.02, 75);
+  assert.strictEqual(at('11:00'), false);
+  assert.strictEqual(at('13:00'), false);
+  assert.strictEqual(at('13:15'), true);
+  assert.strictEqual(at('20:00'), false);
+});
+
+test('forecastPeakLevel: rises with spare solar, stays put without', () => {
+  const base = { soc: 60, kwh: 34.6, load: 2500, now: new Date('2026-12-22T13:15:00+08:00'), lat: 14.45, lng: 121.02 };
+  assert.strictEqual(forecastPeakLevel({ ...base, solar: 2000 }), 60);
+  const some = forecastPeakLevel({ ...base, solar: 5000 });
+  assert.ok(some > 65 && some < 80, String(some));
+  assert.strictEqual(forecastPeakLevel({ ...base, soc: 90, solar: 8000 }), 100);
+});
+
+test('roomForLoads and the alert texts', () => {
+  assert.strictEqual(roomForLoads(5300, 2200, 8000), 5000);  // the inverter is the limit
+  assert.strictEqual(roomForLoads(1500, 2200, 8000), 1500);
+  assert.strictEqual(roomForLoads(3000, 7500, 8000), 0);
+  assert.ok(heavyLoadMessage(81, 5000, false).includes('up to about 5.0 kW'));
+  assert.ok(saveBatteryMessage(62, 70, 2600).includes('only about 70% today'));
+  assert.ok(saveBatteryMessage(62, 62, 2600).includes('no longer filling'));
 });
 
 test('latch has a margin both ways', () => {
