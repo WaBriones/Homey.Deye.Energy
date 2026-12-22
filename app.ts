@@ -76,6 +76,13 @@ export default class DeyeApp extends Homey.App {
     return device.renewTokenNow();
   }
 
+  /** Every field the inverter reports right now (PV strings, battery limits, ...), or a day's PV string profile. Read-only. */
+  async getInverterReadings(date?: string) {
+    const device = this.dashboardDevice();
+    if (!device) throw new Error('No Deye inverter in Homey.');
+    return device.getInverterReadings(date);
+  }
+
   /** Push fresh data to open widgets. */
   emitDashboard(device: DeyeStationInverter) {
     if (this.dashboardDevice() !== device) return;

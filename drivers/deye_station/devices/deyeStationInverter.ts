@@ -786,6 +786,24 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     return latest;
   }
 
+  /** Raw inverter fields from DeyeCloud, for the App Web API. No serial number or token. */
+  async getInverterReadings(date?: string) {
+    if (date !== undefined) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
+      const points = ['DCVoltagePV1', 'DCVoltagePV2', 'DCCurrentPV1', 'DCCurrentPV2',
+        'DCPowerPV1', 'DCPowerPV2', 'DCPowerPV3', 'TotalDCInputPower', 'BatteryPower', 'SOC'];
+      // DeyeCloud refuses a long field list ("list too long"): ask three at a time, merge by time
+      const byTime: Record<string, any[]> = {};
+      for (let i = 0; i < points.length; i += 3) {
+        const rows = await this.api.getDeviceHistory(this.dataCenter, this.token, this.station.deviceListItems[0].deviceSn, date, points.slice(i, i + 3));
+        rows.forEach(row => { (byTime[row.time ?? row.collectionTime] ??= []).push(...(row.itemList ?? [])); });
+      }
+      return { date, dataList: Object.keys(byTime).sort().map(time => ({ time, itemList: byTime[time] })) };
+    }
+    const data = await this.api.getDeviceLatest(this.dataCenter, this.token, this.station.deviceListItems[0].deviceSn);
+    return { collectionTime: data.collectionTime, dataList: data.dataList };
+  }
+
   getLatestDataFromDevice(data: IDeyeDeviceLatestData): ILatestData {
     const getDeviceLatestKeyValue = (data:IDeyeDeviceLatestData, key: string): IDeyeDeviceLatestKeyValue<number> => {
       const keyValue = data.dataList.find(item => item.key === key) || {key: key, value: '', unit: ''};

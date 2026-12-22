@@ -197,6 +197,13 @@ Accumulators and day snapshots live in the inverter device's store
   repair login. App Web API: `GET /token` (expiry, `canRenew`, no secrets),
   `POST /token/renew` (renew now, for testing).
 
+- Inverter readings (2026-12-22): App Web API `GET /inverter` returns every
+  field the inverter reports now; `?date=YYYY-MM-DD` returns that day's PV
+  string profile (about every 3 minutes) from DeyeCloud `/v1.0/device/history`.
+  That call needs `endAt` even for granularity 1 (the docs say optional) and
+  refuses 10 measure points ("list too long"), so they are asked three at a
+  time and merged by time. Checked on the owner's Homey. Read-only.
+
 ## Conventions
 
 - `env.json` holds the DeyeCloud App ID and App Secret. It is git-ignored;

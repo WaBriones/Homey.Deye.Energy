@@ -59,6 +59,10 @@
     "renewToken": {
       "method": "POST",
       "path": "/token/renew"
+    },
+    "getInverterReadings": {
+      "method": "GET",
+      "path": "/inverter"
     }
   }
 }
