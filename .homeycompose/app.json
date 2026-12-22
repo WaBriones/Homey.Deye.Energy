@@ -1,6 +1,6 @@
 {
   "id": "com.briones.deye",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "compatibility": ">=12.5.0",
   "sdk": 3,
   "brandColor": "#005CB9",
@@ -63,6 +63,14 @@
     "getInverterReadings": {
       "method": "GET",
       "path": "/inverter"
+    },
+    "getDashboard": {
+      "method": "GET",
+      "path": "/dashboard"
+    },
+    "getSolarReport": {
+      "method": "GET",
+      "path": "/solar"
     }
   }
 }

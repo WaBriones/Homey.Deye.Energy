@@ -1,0 +1,19 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Grid voltage"
+  },
+  "units": {
+    "en": "V"
+  },
+  "decimals": 1,
+  "chartType": "stepLine",
+  "insights": true,
+  "desc": {
+    "en": "Voltage of the grid. Low or high values can harm appliances."
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/drivers/deye_station/assets/grid_available.svg"
+}

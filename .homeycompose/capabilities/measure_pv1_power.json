@@ -1,0 +1,19 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Panels 1 power"
+  },
+  "units": {
+    "en": "W"
+  },
+  "decimals": 0,
+  "chartType": "stepLine",
+  "insights": true,
+  "desc": {
+    "en": "Power from the first string of solar panels (PV1)."
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/drivers/deye_station/assets/solar_panel.svg"
+}

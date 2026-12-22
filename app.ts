@@ -49,6 +49,13 @@ export default class DeyeApp extends Homey.App {
     return device.getDayHistory(date);
   }
 
+  /** Solar kWh per day for the past year, for the calendar widget. */
+  async getSolarReport() {
+    const device = this.dashboardDevice();
+    if (!device) return { ready: false, noDevice: true };
+    return device.getSolarReport();
+  }
+
   /** The past year of billing cycles, for the bill widget. */
   async getBillHistory() {
     const device = this.dashboardDevice();

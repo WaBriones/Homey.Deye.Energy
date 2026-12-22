@@ -1,0 +1,19 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Battery charge limit"
+  },
+  "units": {
+    "en": "W"
+  },
+  "decimals": 0,
+  "chartType": "stepLine",
+  "insights": true,
+  "desc": {
+    "en": "The most power the battery accepts now. It steps down as the battery fills."
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/drivers/deye_station/assets/battery_power.svg"
+}

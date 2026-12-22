@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.briones.deye",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "compatibility": ">=12.5.0",
   "sdk": 3,
   "brandColor": "#005CB9",
@@ -64,6 +64,14 @@
     "getInverterReadings": {
       "method": "GET",
       "path": "/inverter"
+    },
+    "getDashboard": {
+      "method": "GET",
+      "path": "/dashboard"
+    },
+    "getSolarReport": {
+      "method": "GET",
+      "path": "/solar"
     }
   },
   "flow": {
@@ -279,6 +287,159 @@
             },
             "type": "string",
             "example": "2026-12-14"
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=deye_station&class=other"
+          }
+        ]
+      },
+      {
+        "id": "solar_going_to_waste",
+        "highlight": true,
+        "title": {
+          "en": "Solar is about to go to waste"
+        },
+        "hint": {
+          "en": "The battery will soon be 90% full, or solar is already held back: a good moment to run heavy loads. At most once a day. How early is set in the device's settings. Only available if data source is set to 'Device'!"
+        },
+        "tokens": [
+          {
+            "name": "spare",
+            "title": {
+              "en": "Spare solar (W)"
+            },
+            "type": "number",
+            "example": 4200
+          },
+          {
+            "name": "battery",
+            "title": {
+              "en": "Battery charge (%)"
+            },
+            "type": "number",
+            "example": 82
+          },
+          {
+            "name": "minutes",
+            "title": {
+              "en": "Minutes until 90%"
+            },
+            "type": "number",
+            "example": 40
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=deye_station&class=other"
+          }
+        ]
+      },
+      {
+        "id": "pv_strings_differ",
+        "title": {
+          "en": "The solar panel strings do not match"
+        },
+        "hint": {
+          "en": "One string made at least 25% less than the other over two hours, so clouds alone rarely set it off. At most once a day. Not for systems whose strings differ by design. Only available if data source is set to 'Device'!"
+        },
+        "tokens": [
+          {
+            "name": "pv1",
+            "title": {
+              "en": "Panels 1 power (W)"
+            },
+            "type": "number",
+            "example": 3800
+          },
+          {
+            "name": "pv2",
+            "title": {
+              "en": "Panels 2 power (W)"
+            },
+            "type": "number",
+            "example": 2100
+          },
+          {
+            "name": "gap",
+            "title": {
+              "en": "Difference (%)"
+            },
+            "type": "number",
+            "example": 45
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=deye_station&class=other"
+          }
+        ]
+      },
+      {
+        "id": "grid_voltage_out_of_range",
+        "title": {
+          "en": "Grid voltage is too high or too low"
+        },
+        "hint": {
+          "en": "The limits are in the device's settings. A power cut does not count. Only available if data source is set to 'Device'!"
+        },
+        "tokens": [
+          {
+            "name": "voltage",
+            "title": {
+              "en": "Grid voltage (V)"
+            },
+            "type": "number",
+            "example": 196.5
+          },
+          {
+            "name": "problem",
+            "title": {
+              "en": "Problem (high or low)"
+            },
+            "type": "string",
+            "example": "low"
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=deye_station&class=other"
+          }
+        ]
+      },
+      {
+        "id": "inverter_load_high",
+        "title": {
+          "en": "Inverter load is high"
+        },
+        "hint": {
+          "en": "The limit is in the device's settings. Only available if data source is set to 'Device'!"
+        },
+        "tokens": [
+          {
+            "name": "load",
+            "title": {
+              "en": "Inverter load (%)"
+            },
+            "type": "number",
+            "example": 92
+          },
+          {
+            "name": "power",
+            "title": {
+              "en": "Inverter power (W)"
+            },
+            "type": "number",
+            "example": 7360
           }
         ],
         "args": [
@@ -1245,6 +1406,78 @@
         {
           "type": "group",
           "label": {
+            "en": "Alerts (inverter device)"
+          },
+          "children": [
+            {
+              "id": "wasteLeadMinutes",
+              "type": "number",
+              "label": {
+                "en": "Warn before solar goes to waste"
+              },
+              "value": 45,
+              "min": 0,
+              "max": 240,
+              "units": {
+                "en": "min"
+              },
+              "hint": {
+                "en": "How long before the battery reaches 90% the Flow trigger 'Solar is about to go to waste' starts."
+              }
+            },
+            {
+              "id": "gridVoltageLow",
+              "type": "number",
+              "label": {
+                "en": "Lowest normal grid voltage"
+              },
+              "value": 207,
+              "min": 50,
+              "max": 300,
+              "units": {
+                "en": "V"
+              },
+              "hint": {
+                "en": "Below this, the Flow trigger 'Grid voltage is too high or too low' starts."
+              }
+            },
+            {
+              "id": "gridVoltageHigh",
+              "type": "number",
+              "label": {
+                "en": "Highest normal grid voltage"
+              },
+              "value": 253,
+              "min": 50,
+              "max": 300,
+              "units": {
+                "en": "V"
+              },
+              "hint": {
+                "en": "Above this, the Flow trigger 'Grid voltage is too high or too low' starts."
+              }
+            },
+            {
+              "id": "inverterLoadHigh",
+              "type": "number",
+              "label": {
+                "en": "High inverter load"
+              },
+              "value": 90,
+              "min": 10,
+              "max": 150,
+              "units": {
+                "en": "%"
+              },
+              "hint": {
+                "en": "From this share of the inverter's rated power, the Flow trigger 'Inverter load is high' starts."
+              }
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "label": {
             "en": "Data poll settings"
           },
           "children": [
@@ -1341,10 +1574,32 @@
     },
     "cost-calendar": {
       "name": {
-        "en": "Daily cost calendar"
+        "en": "Daily cost and solar calendar"
       },
-      "height": 400,
+      "height": 440,
       "settings": [
+        {
+          "id": "view",
+          "type": "dropdown",
+          "title": {
+            "en": "Open with"
+          },
+          "value": "cost",
+          "values": [
+            {
+              "id": "cost",
+              "title": {
+                "en": "Grid cost"
+              }
+            },
+            {
+              "id": "solar",
+              "title": {
+                "en": "Solar"
+              }
+            }
+          ]
+        },
         {
           "id": "weekStart",
           "type": "dropdown",
@@ -1380,6 +1635,10 @@
         "getData": {
           "method": "GET",
           "path": "/"
+        },
+        "getSolar": {
+          "method": "GET",
+          "path": "/solar"
         }
       },
       "id": "cost-calendar"
@@ -1446,6 +1705,37 @@
       },
       "id": "energy-flow"
     },
+    "solar-advisor": {
+      "name": {
+        "en": "Spare solar and health"
+      },
+      "height": 430,
+      "settings": [
+        {
+          "id": "showHealth",
+          "type": "checkbox",
+          "title": {
+            "en": "Show system health"
+          },
+          "value": true
+        },
+        {
+          "id": "animations",
+          "type": "checkbox",
+          "title": {
+            "en": "Animations"
+          },
+          "value": true
+        }
+      ],
+      "api": {
+        "getData": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "solar-advisor"
+    },
     "solar-scene": {
       "name": {
         "en": "Solar home scene"
@@ -1490,6 +1780,25 @@
       "uiComponent": "sensor",
       "icon": "/drivers/deye_station/assets/address.svg"
     },
+    "battery_charge_limit": {
+      "type": "number",
+      "title": {
+        "en": "Battery charge limit"
+      },
+      "units": {
+        "en": "W"
+      },
+      "decimals": 0,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "The most power the battery accepts now. It steps down as the battery fills."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/battery_power.svg"
+    },
     "battery_charging": {
       "type": "boolean",
       "title": {
@@ -1504,6 +1813,63 @@
       },
       "insightsTitleFalse": {
         "en": "Battery is not charging"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/battery_charging.svg"
+    },
+    "battery_cycles": {
+      "type": "number",
+      "title": {
+        "en": "Battery cycles"
+      },
+      "units": {
+        "en": "×"
+      },
+      "decimals": 0,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "Full charge cycles so far: energy given back divided by the capacity."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/battery.svg"
+    },
+    "battery_efficiency": {
+      "type": "number",
+      "title": {
+        "en": "Battery efficiency"
+      },
+      "units": {
+        "en": "%"
+      },
+      "decimals": 1,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "Energy the battery gave back per energy put in, over its lifetime."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/battery.svg"
+    },
+    "battery_minutes_to_90": {
+      "type": "number",
+      "title": {
+        "en": "Battery at 90% in"
+      },
+      "units": {
+        "en": "min"
+      },
+      "decimals": 0,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "Estimate: minutes until the battery is 90% full at the present pace. Empty when it will not get there today."
       },
       "getable": true,
       "setable": false,
@@ -1683,6 +2049,25 @@
       "uiComponent": "sensor",
       "icon": "/drivers/deye_station/assets/grid_feeding.svg"
     },
+    "inverter_load": {
+      "type": "number",
+      "title": {
+        "en": "Inverter load"
+      },
+      "units": {
+        "en": "%"
+      },
+      "decimals": 0,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "Power the inverter delivers, as a share of its rated power."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/inverter.svg"
+    },
     "inverter_sn": {
       "type": "string",
       "title": {
@@ -1788,6 +2173,63 @@
       "uiComponent": "sensor",
       "icon": "/drivers/deye_station/assets/grid_power.svg"
     },
+    "measure_grid_voltage": {
+      "type": "number",
+      "title": {
+        "en": "Grid voltage"
+      },
+      "units": {
+        "en": "V"
+      },
+      "decimals": 1,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "Voltage of the grid. Low or high values can harm appliances."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/grid_available.svg"
+    },
+    "measure_pv1_power": {
+      "type": "number",
+      "title": {
+        "en": "Panels 1 power"
+      },
+      "units": {
+        "en": "W"
+      },
+      "decimals": 0,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "Power from the first string of solar panels (PV1)."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/solar_panel.svg"
+    },
+    "measure_pv2_power": {
+      "type": "number",
+      "title": {
+        "en": "Panels 2 power"
+      },
+      "units": {
+        "en": "W"
+      },
+      "decimals": 0,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "Power from the second string of solar panels (PV2)."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/solar_panel.svg"
+    },
     "measure_solar_power": {
       "type": "number",
       "title": {
@@ -1807,6 +2249,25 @@
       "uiComponent": "sensor",
       "icon": "/drivers/deye_station/assets/solar_power.svg"
     },
+    "measure_solar_spare": {
+      "type": "number",
+      "title": {
+        "en": "Spare solar"
+      },
+      "units": {
+        "en": "W"
+      },
+      "decimals": 0,
+      "chartType": "stepLine",
+      "insights": true,
+      "desc": {
+        "en": "Solar power the home does not use right now. It charges the battery or goes to the grid."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/solar_power.svg"
+    },
     "owner": {
       "type": "string",
       "title": {
@@ -1816,6 +2277,26 @@
       "setable": false,
       "uiComponent": "sensor",
       "icon": "/drivers/deye_station/assets/owner.svg"
+    },
+    "solar_held_back": {
+      "type": "boolean",
+      "title": {
+        "en": "Solar held back"
+      },
+      "insights": true,
+      "insightsTitleTrue": {
+        "en": "Solar is held back"
+      },
+      "insightsTitleFalse": {
+        "en": "Solar is no longer held back"
+      },
+      "desc": {
+        "en": "Estimate: the inverter is making less solar than it could, because the battery cannot take more."
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/drivers/deye_station/assets/solar_production.svg"
     },
     "solar_production": {
       "type": "boolean",

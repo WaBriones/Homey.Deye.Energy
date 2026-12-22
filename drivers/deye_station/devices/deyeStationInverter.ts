@@ -2,7 +2,7 @@ import DeyeApp from '../../../app';
 import { BATTERY_MODE_CONTROL, BATTERY_PARAMETER, DATA_CENTER, DAYS_OF_WEEK, ENERGY_PATTERN, IDeyeDeviceLatestData, IDeyeDeviceLatestKeyValue, IDeyeStationLatestData, IDeyeStationWithDevice, IDeyeToken, ON_OFF, WORK_MODE } from '../../../lib/deye_api';
 import DeyeStationDevice, { ICapabilityList } from '../device';
 import { IKeyValue } from '../driver';
-import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal } from '../../../lib/energy_math';
+import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, IReadings, IStringSample, readings, chargeLimitW, solarHeldBack, chargeKwh, minutesToLevel, recentSamples, stringGap, latch, batteryWear, rateSolarDay, productionFromRows } from '../../../lib/energy_math';
 
 export enum LatestDataSource {
   STATION = 'station',
@@ -41,6 +41,7 @@ export interface ILatestData {
   solar_production: boolean;
   battery_charging: boolean;
   grid_feeding: boolean;
+  readings?: IReadings;
 };
 
 export default class DeyeStationInverter extends DeyeStationDevice {
@@ -64,6 +65,14 @@ export default class DeyeStationInverter extends DeyeStationDevice {
   historyPending?: Promise<IKeyValue>;
   renewRetryAt = 0;
   cloudRetryAt = 0;
+  samples: { at: number; solar: number; load: number }[] = [];
+  stringSamples: IStringSample[] = [];
+  advice: IKeyValue | null = null;
+  loadHigh = false;
+  voltageLow = false;
+  voltageHigh = false;
+  solarReportPending?: Promise<IKeyValue>;
+  solarRetryAt = 0;
 
   override async onInit() {
     super.onInit();
@@ -293,7 +302,18 @@ export default class DeyeStationInverter extends DeyeStationDevice {
       }},
       { id: 'daily_cost' },
       { id: 'bill_cycle_energy' },
-      { id: 'bill_cycle_cost' }
+      { id: 'bill_cycle_cost' },
+      // spare solar and system health
+      { id: 'measure_solar_spare' },
+      { id: 'battery_minutes_to_90' },
+      { id: 'solar_held_back' },
+      { id: 'measure_pv1_power' },
+      { id: 'measure_pv2_power' },
+      { id: 'inverter_load' },
+      { id: 'measure_grid_voltage' },
+      { id: 'battery_charge_limit' },
+      { id: 'battery_efficiency' },
+      { id: 'battery_cycles' }
     ];
 
     if(this.latestDataSource === LatestDataSource.DEVICE){
@@ -389,7 +409,8 @@ export default class DeyeStationInverter extends DeyeStationDevice {
       gridAvailable: d.grid_available ?? null,
       today: null,
       bill: null,
-      calendar: null
+      calendar: null,
+      advisor: d.type === LatestDataSource.DEVICE ? this.advice : null
     };
 
     if (d.type === LatestDataSource.DEVICE && d.dailyTokens && d.totals) {
@@ -427,6 +448,175 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     }
 
     return data;
+  }
+
+  /**
+   * Spare solar, time until the battery is nearly full, whether solar is held
+   * back, and the health checks: work them out, set the capabilities and
+   * start the Flows.
+   */
+  updateAdvice(latest: ILatestData) {
+    const r = latest.readings;
+    if (!r) return;
+    const at = latest.lastUpdateTime * 1000;
+    const grid = isFinite(latest.dataTokens.measure_grid_power) ? latest.dataTokens.measure_grid_power : null;
+    const today = localDay(new Date(at), this.homey.clock.getTimezone());
+
+    if (r.solar !== null && r.load !== null) this.samples = recentSamples([...this.samples, { at, solar: r.solar, load: r.load }], at, 30);
+    if (r.pv1 !== null && r.pv2 !== null) this.stringSamples = recentSamples([...this.stringSamples, { at, pv1: r.pv1, pv2: r.pv2 }], at, 120);
+
+    const spare = r.solar !== null && r.load !== null ? Math.max(0, Math.round(r.solar - r.load)) : null;
+    const held = solarHeldBack(r, grid);
+    const limit = chargeLimitW(r);
+    const load = r.output !== null && r.rated ? Math.max(0, Math.round(r.output / r.rated * 100)) : null;
+    const wear = batteryWear(r);
+
+    // half an hour's average, so one cloud does not swing the estimate
+    let minutes: number | null = null;
+    const kwh = chargeKwh(r.capacityAh);
+    const lat = Number(this.station?.locationLat), lng = Number(this.station?.locationLng);
+    if (r.soc !== null && kwh && this.samples.length && isFinite(lat) && isFinite(lng)) {
+      const mean = (k: 'solar' | 'load') => this.samples.reduce((s, x) => s + x[k], 0) / this.samples.length;
+      minutes = minutesToLevel({ soc: r.soc, target: 90, kwh, solar: mean('solar'), load: mean('load'), now: new Date(at), lat, lng });
+    }
+
+    if (held) this.countHeldBack(today, at);
+
+    this.setAvailableCapabilityValue('measure_pv1_power', r.pv1);
+    this.setAvailableCapabilityValue('measure_pv2_power', r.pv2);
+    this.setAvailableCapabilityValue('measure_solar_spare', spare);
+    this.setAvailableCapabilityValue('solar_held_back', held);
+    this.setAvailableCapabilityValue('inverter_load', load);
+    this.setAvailableCapabilityValue('measure_grid_voltage', r.gridVoltage);
+    this.setAvailableCapabilityValue('battery_charge_limit', limit);
+    this.setAvailableCapabilityValue('battery_efficiency', wear.efficiency);
+    this.setAvailableCapabilityValue('battery_cycles', wear.cycles);
+    // null clears it: the battery will not get there today
+    if (this.hasCapability('battery_minutes_to_90')) this.setCapabilityValue('battery_minutes_to_90', minutes).catch(this.error);
+
+    // Flow triggers
+    const gap = stringGap(this.stringSamples);
+    const lead = this.getSetting('wasteLeadMinutes') ?? 45;
+    const sunny = r.solar !== null && r.solar > 500;
+    if (sunny && (held || (minutes !== null && minutes <= lead && (spare || 0) >= 500))) {
+      this.oncePerDay('waste', today, () => this.driver.solarWaste_card.trigger(this, { spare: spare || 0, battery: r.soc || 0, minutes: minutes || 0 }, {}));
+    }
+    if (gap !== null && gap >= 25) {
+      this.oncePerDay('strings', today, () => this.driver.stringsDiffer_card.trigger(this, { pv1: r.pv1 || 0, pv2: r.pv2 || 0, gap }, {}));
+    }
+
+    const low = this.getSetting('gridVoltageLow') ?? 207;
+    const high = this.getSetting('gridVoltageHigh') ?? 253;
+    const volts = r.gridVoltage !== null && r.gridVoltage > 50 ? r.gridVoltage : null; // else a power cut
+    if (volts !== null) {
+      const wasLow = this.voltageLow, wasHigh = this.voltageHigh;
+      this.voltageLow = latch(wasLow, volts, low, low + 3);
+      this.voltageHigh = latch(wasHigh, volts, high, high - 3);
+      if ((this.voltageLow && !wasLow) || (this.voltageHigh && !wasHigh)) {
+        this.driver.gridVoltage_card.trigger(this, { voltage: volts, problem: this.voltageLow ? 'low' : 'high' }, {}).catch(this.error);
+      }
+    }
+    const loadMax = this.getSetting('inverterLoadHigh') ?? 90;
+    if (load !== null) {
+      const was = this.loadHigh;
+      this.loadHigh = latch(was, load, loadMax, loadMax - 10);
+      if (this.loadHigh && !was) this.driver.inverterLoad_card.trigger(this, { load, power: r.output || 0 }, {}).catch(this.error);
+    }
+
+    let state = 'night';
+    if (r.solar !== null && r.solar > 100) {
+      if (held) state = 'held';
+      else if ((spare || 0) >= 1000 && minutes !== null && minutes <= 90) state = 'good';
+      else if ((spare || 0) >= 200) state = 'filling';
+      else state = 'used';
+    }
+
+    this.advice = {
+      state, spare, held, minutes,
+      reachAt: minutes ? at + minutes * 60000 : null,
+      heldToday: Math.round((this.getStoreValue('heldBackByDay') || {})[today] || 0),
+      strings: { pv1: r.pv1, pv2: r.pv2, gap, warn: gap !== null && gap >= 25 },
+      battery: { limit, temp: r.batteryTemp, ...wear, warn: r.batteryTemp !== null && (r.batteryTemp >= 45 || r.batteryTemp <= 3) },
+      inverter: { load, power: r.output, rated: r.rated, temp: Math.max(r.dcTemp ?? -99, r.acTemp ?? -99), warn: this.loadHigh || Math.max(r.dcTemp ?? 0, r.acTemp ?? 0) >= 80 },
+      grid: { voltage: volts, low, high, outage: latest.grid_available === false, warn: latest.grid_available === false || this.voltageLow || this.voltageHigh }
+    };
+  }
+
+  /** Run a trigger at most once a day, also across app restarts. */
+  oncePerDay(key: string, day: string, run: () => Promise<any>) {
+    const sent = this.getStoreValue('alertDays') || {};
+    if (sent[key] === day) return;
+    this.setStoreValue('alertDays', { ...sent, [key]: day }).catch(this.error);
+    run().catch(this.error);
+  }
+
+  /** Add the time since the previous reading to the day's minutes of held-back solar. */
+  countHeldBack(day: string, at: number) {
+    const before = (this.lastData?.lastUpdateTime || 0) * 1000;
+    if (!before || at <= before) return;
+    const days: { [day: string]: number } = { ...(this.getStoreValue('heldBackByDay') || {}) };
+    days[day] = (days[day] || 0) + Math.min(10, (at - before) / 60000);
+    const oldest = addDays(day, -400);
+    Object.keys(days).forEach(k => { if (k < oldest) delete days[k]; });
+    this.setStoreValue('heldBackByDay', days).catch(this.error);
+  }
+
+  /** Solar kWh per day for the past year, for the calendar widget's solar view. */
+  getSolarReport(): Promise<IKeyValue> {
+    if (!this.solarReportPending) {
+      this.solarReportPending = this.buildSolarReport().finally(() => { this.solarReportPending = undefined; });
+    }
+    return this.solarReportPending;
+  }
+
+  async buildSolarReport(): Promise<IKeyValue> {
+    const timeZone = this.homey.clock.getTimezone();
+    const now = new Date();
+    const today = localDay(now, timeZone);
+    const start = this.stationStartDay();
+    const yearAgo = addDays(today, -365);
+    const oldest = start && start > yearAgo ? start : yearAgo;
+
+    // finished days from DeyeCloud, read once and kept; null = asked, no row
+    const stored: { [day: string]: number | null } = { ...(this.getStoreValue('productionByDay') || {}) };
+    Object.keys(stored).forEach(day => { if (day < oldest) delete stored[day]; });
+    const wanted = daysOf(oldest, today).filter(day => !(day in stored));
+    const fresh: { [day: string]: number } = {};
+    let cloudError: string | null = null;
+    if (wanted.length && Date.now() >= this.solarRetryAt) {
+      // the cloud may still be adding to yesterday's total just after midnight
+      const settled = localDay(new Date(now.getTime() - 27 * 3600000), timeZone);
+      for (const run of dayRuns(wanted, 30)) {
+        try {
+          const got = productionFromRows(await this.api.getStationHistory(this.dataCenter, this.token, this.station.id, 2, run.from, addDays(run.to, 1)), timeZone);
+          daysOf(run.from, addDays(run.to, 1)).forEach(day => {
+            if (got[day] !== undefined) fresh[day] = got[day];
+            if (day <= settled) stored[day] = got[day] ?? null;
+          });
+        } catch (err: any) {
+          cloudError = err?.message || String(err);
+          this.solarRetryAt = Date.now() + 10 * 60 * 1000;
+          this.log('Solar report: DeyeCloud day totals failed: ', cloudError);
+          break;
+        }
+      }
+      await this.setStoreValue('productionByDay', stored).catch(this.error);
+    }
+
+    const made: { [day: string]: number } = {};
+    Object.entries(stored).forEach(([day, v]) => { if (v !== null) made[day] = v; });
+    Object.assign(made, fresh);
+    const live = this.lastData?.dailyTokens?.daily_production;
+    if (typeof live === 'number' && isFinite(live)) made[today] = live;
+
+    const kwp = Number(this.station?.installedCapacity) || null;
+    const held: { [day: string]: number } = this.getStoreValue('heldBackByDay') || {};
+    const days: IKeyValue = {};
+    Object.entries(made).forEach(([day, kwh]) => {
+      const rate = rateSolarDay(kwh, kwp);
+      days[day] = { kwh, perKw: rate?.perKw ?? null, rating: rate?.rating ?? null, held: Math.round(held[day] || 0) };
+    });
+    return { ready: true, today, kwp, days, cloudError };
   }
 
   /**
@@ -739,6 +929,7 @@ export default class DeyeStationInverter extends DeyeStationDevice {
 
         this.updateEnergyTotals(latest);
         this.updateEnergyCapabilities(latest);
+        this.updateAdvice(latest);
       }
 
       this.lastData = latest;
@@ -791,7 +982,8 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     if (date !== undefined) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
       const points = ['DCVoltagePV1', 'DCVoltagePV2', 'DCCurrentPV1', 'DCCurrentPV2',
-        'DCPowerPV1', 'DCPowerPV2', 'DCPowerPV3', 'TotalDCInputPower', 'BatteryPower', 'SOC'];
+        'DCPowerPV1', 'DCPowerPV2', 'DCPowerPV3', 'TotalDCInputPower', 'BatteryPower', 'SOC',
+        'TotalConsumptionPower', 'TotalGridPower', 'InverterOutputPowerL1L2', 'GridVoltageL1L2', 'ChargeCurrentLimit'];
       // DeyeCloud refuses a long field list ("list too long"): ask three at a time, merge by time
       const byTime: Record<string, any[]> = {};
       for (let i = 0; i < points.length; i += 3) {
@@ -836,6 +1028,8 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     const solar = solarPower(data.dataList, latest.dataTokens.measure_consumption_power, latest.dataTokens.measure_grid_power, latest.dataTokens.measure_battery_power);
     latest.dataTokens.measure_solar_power = solar.value;
     this.updateReportedFields(data, solar.source);
+
+    latest.readings = readings(data.dataList);
 
     latest.grid_available = getDeviceLatestKeyValue(data, "GridFrequency").value > 0;
     latest.solar_production = latest.dataTokens.measure_solar_power > 0;

@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
+import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, readings, chargeLimitW, solarHeldBack, sunHeight, minutesToLevel, stringGap, latch, batteryWear, rateSolarDay, productionFromRows, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log('ok  ' + name); };
@@ -415,6 +415,71 @@ test('daySources splits home use into grid, battery and solar', () => {
   // discharge unknown: all of the rest counts as solar
   assert.deepStrictEqual(daySources(10, 4, null), { grid: 4, battery: 0, solar: 6 });
   assert.strictEqual(daySources(null, 4, 1), null);
+});
+
+// figures from the owner's inverter, December 2026
+const fields = (o: { [key: string]: number }) => readings(Object.entries({ BatteryVoltage: 54, BatteryRatedCapacity: 628, ...o }).map(([key, value]) => ({ key, value: String(value), unit: '' })));
+
+test('readings: missing fields are null, not NaN', () => {
+  const r = readings([{ key: 'SOC', value: '68', unit: '%' }] as any);
+  assert.strictEqual(r.soc, 68);
+  assert.strictEqual(r.pv1, null);
+  assert.strictEqual(r.solar, null);
+  assert.strictEqual(chargeLimitW(r), null);
+});
+
+test('solarHeldBack: charging at the battery limit, or full with high panel voltage', () => {
+  const at = (soc: number, limit: number, v: number, solar: number, battery: number, grid = 0) =>
+    solarHeldBack(fields({ SOC: soc, ChargeCurrentLimit: limit, DCVoltagePV1: v, DCVoltagePV2: v, TotalDCInputPower: solar, BatteryPower: battery }), grid);
+  assert.strictEqual(at(93, 62, 378, 3799, -3350), true);
+  assert.strictEqual(at(100, 15, 388, 2639, -39), true);
+  assert.strictEqual(at(68, 251, 330, 7767, -3578), false);  // plain sunny noon
+  assert.strictEqual(at(93, 125, 338, 5838, -3193), false);  // nearly full, still taking all of it
+  assert.strictEqual(at(63, 251, 388, 5284, 69), false);     // high voltage, battery has room
+  assert.strictEqual(at(100, 15, 399, 0, 500), false);       // no sun
+  assert.strictEqual(at(100, 15, 388, 6000, -39, -3000), false); // surplus is sold
+});
+
+test('sunHeight: Manila at solar noon near the solstice, and at night', () => {
+  assert.ok(Math.abs(sunHeight(new Date('2026-12-22T03:55:00Z'), 14.45, 121.02) - 0.789) < 0.005);
+  assert.ok(sunHeight(new Date('2026-12-22T15:55:00Z'), 14.45, 121.02) < 0);
+});
+
+test('minutesToLevel: there already, on the way, and not today', () => {
+  const base = { target: 90, kwh: 34.6, load: 500, lat: 14.45, lng: 121.02, now: new Date('2026-12-19T04:00:00Z') };
+  assert.strictEqual(minutesToLevel({ ...base, soc: 92, solar: 7000 }), 0);
+  const m = minutesToLevel({ ...base, soc: 66, solar: 7400 }) as number;  // that day it took 73 minutes
+  assert.ok(m >= 65 && m <= 85, String(m));
+  assert.strictEqual(minutesToLevel({ ...base, soc: 40, solar: 1500 }), null);
+  assert.strictEqual(minutesToLevel({ ...base, soc: 40, solar: 0, now: new Date('2026-12-19T14:00:00Z') }), null);
+});
+
+test('stringGap needs 90 minutes and enough sun', () => {
+  const s = (n: number, a: number, b: number) => Array.from({ length: n }, (_, i) => ({ at: i * 5 * 60000, pv1: a, pv2: b }));
+  assert.strictEqual(stringGap(s(10, 3000, 1500)), null);
+  assert.strictEqual(stringGap(s(24, 3000, 1500)), 50);
+  assert.strictEqual(stringGap(s(24, 400, 200)), null);
+});
+
+test('latch has a margin both ways', () => {
+  assert.strictEqual(latch(false, 90, 90, 80), true);
+  assert.strictEqual(latch(true, 85, 90, 80), true);
+  assert.strictEqual(latch(true, 79, 90, 80), false);
+  assert.strictEqual(latch(false, 206, 207, 210), true);
+  assert.strictEqual(latch(true, 209, 207, 210), true);
+  assert.strictEqual(latch(true, 211, 207, 210), false);
+});
+
+test('batteryWear and rateSolarDay', () => {
+  assert.deepStrictEqual(batteryWear(fields({ TotalChargeEnergy: 2202.2, TotalDischargeEnergy: 2018.6 })), { efficiency: 91.7, cycles: 63 });
+  assert.strictEqual(batteryWear(fields({ TotalChargeEnergy: 20, TotalDischargeEnergy: 5 })).efficiency, null);
+  assert.deepStrictEqual(rateSolarDay(41.9, 11.25), { perKw: 3.72, rating: 'Very good' });
+  assert.strictEqual(rateSolarDay(5.1, 11.25)?.rating, 'Low');
+  assert.strictEqual(rateSolarDay(5.1, 0), null);
+});
+
+test('productionFromRows reads date fields', () => {
+  assert.deepStrictEqual(productionFromRows([{ year: 2026, month: 12, day: 12, generationValue: 43.9 }, { year: 2026, month: 12, day: 13 }]), { '2026-12-12': 43.9 });
 });
 
 console.log(`\n${n} tests passed`);

@@ -1,0 +1,19 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Battery cycles"
+  },
+  "units": {
+    "en": "×"
+  },
+  "decimals": 0,
+  "chartType": "stepLine",
+  "insights": true,
+  "desc": {
+    "en": "Full charge cycles so far: energy given back divided by the capacity."
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/drivers/deye_station/assets/battery.svg"
+}

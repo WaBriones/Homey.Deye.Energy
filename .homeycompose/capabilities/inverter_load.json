@@ -1,0 +1,19 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Inverter load"
+  },
+  "units": {
+    "en": "%"
+  },
+  "decimals": 0,
+  "chartType": "stepLine",
+  "insights": true,
+  "desc": {
+    "en": "Power the inverter delivers, as a share of its rated power."
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/drivers/deye_station/assets/inverter.svg"
+}

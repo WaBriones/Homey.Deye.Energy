@@ -1,0 +1,20 @@
+{
+  "type": "boolean",
+  "title": {
+    "en": "Solar held back"
+  },
+  "insights": true,
+  "insightsTitleTrue": {
+    "en": "Solar is held back"
+  },
+  "insightsTitleFalse": {
+    "en": "Solar is no longer held back"
+  },
+  "desc": {
+    "en": "Estimate: the inverter is making less solar than it could, because the battery cannot take more."
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/drivers/deye_station/assets/solar_production.svg"
+}

@@ -788,3 +788,155 @@ export function tokenExpiry(accessToken: any): number | null {
 export function tokenNeedsRenewal(expiresAt: number | null, now: number, marginMs = 7 * 86400000): boolean {
   return expiresAt !== null && expiresAt - now < marginMs;
 }
+
+// ---------------------------------------------------------------------------
+// Spare solar and system health (the "solar-advisor" widget), solar report
+// ---------------------------------------------------------------------------
+
+/** The inverter fields behind the spare solar and health figures; null when not reported. */
+export interface IReadings {
+  solar: number | null; load: number | null; battery: number | null; soc: number | null;
+  pv1: number | null; pv2: number | null; pv1Volt: number | null; pv2Volt: number | null;
+  output: number | null; rated: number | null; gridVoltage: number | null;
+  chargeLimitA: number | null; batteryVoltage: number | null; capacityAh: number | null;
+  charged: number | null; discharged: number | null;
+  dcTemp: number | null; acTemp: number | null; batteryTemp: number | null;
+}
+
+export function readings(dataList: IKeyValueItem[]): IReadings {
+  const get = (key: string): number | null => {
+    const v = num((dataList || []).find(i => i.key === key));
+    return isFinite(v) ? v : null;
+  };
+  const solar = solarPower(dataList || [], NaN, NaN, NaN).value;
+  return {
+    solar: isFinite(solar) ? solar : null,
+    load: get('TotalConsumptionPower'), battery: get('BatteryPower'), soc: get('SOC'),
+    pv1: get('DCPowerPV1'), pv2: get('DCPowerPV2'), pv1Volt: get('DCVoltagePV1'), pv2Volt: get('DCVoltagePV2'),
+    output: get('InverterOutputPowerL1L2'), rated: get('RatedPower'), gridVoltage: get('GridVoltageL1L2'),
+    chargeLimitA: get('ChargeCurrentLimit'), batteryVoltage: get('BatteryVoltage'), capacityAh: get('BatteryRatedCapacity'),
+    charged: get('TotalChargeEnergy'), discharged: get('TotalDischargeEnergy'),
+    dcTemp: get('DC Temperature'), acTemp: get('AC Temperature'), batteryTemp: get('Temperature- Battery')
+  };
+}
+
+/** The most power the battery accepts now, in W. It steps down as the battery fills. */
+export function chargeLimitW(r: IReadings): number | null {
+  if (r.chargeLimitA === null) return null;
+  return Math.round(r.chargeLimitA * (r.batteryVoltage || 53.5));
+}
+
+/**
+ * Whether the inverter is holding solar back because the battery cannot take
+ * more: it charges at the limit the battery set, or it is full while the
+ * panels sit at a high voltage (near open circuit). An estimate: the inverter
+ * does not report this. For systems that do not sell to the grid.
+ */
+export function solarHeldBack(r: IReadings, grid: number | null): boolean {
+  if (r.solar === null || r.solar < 200 || r.soc === null || r.soc < 85) return false;
+  if (grid !== null && grid < -200) return false; // the surplus is being sold
+  const limit = chargeLimitW(r);
+  const charging = r.battery === null ? 0 : -r.battery;
+  if (limit !== null && r.chargeLimitA !== null && r.chargeLimitA <= 130 && limit > 0 && charging >= 0.9 * limit) return true;
+  return r.soc >= 99 && Math.max(r.pv1Volt || 0, r.pv2Volt || 0) >= 370;
+}
+
+/** Sine of the sun's height above the horizon (below 0 at night). */
+export function sunHeight(at: Date, lat: number, lng: number): number {
+  const rad = Math.PI / 180;
+  const day = at.getTime() / 86400000 - 10957.5; // days since 2000-01-01 12:00 UTC
+  const g = (357.529 + 0.98560028 * day) * rad;
+  const q = 280.459 + 0.98564736 * day;
+  const l = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const e = 23.439 * rad;
+  const dec = Math.asin(Math.sin(e) * Math.sin(l));
+  const ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)) / rad;
+  const sidereal = 280.46061837 + 360.98564736629 * day;
+  const hour = (sidereal + lng - ra) * rad;
+  return Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(hour);
+}
+
+/** kWh that go into the battery per 100% of charge, losses included (51.2 V cells, about 7% lost while charging). */
+export function chargeKwh(capacityAh: number | null): number | null {
+  return capacityAh !== null && capacityAh > 0 ? capacityAh * 51.2 / 1000 / 0.93 : null;
+}
+
+/**
+ * Minutes until the battery reaches `target` percent if the sky and the
+ * home's use stay as they are, with solar following the sun's height.
+ * 0 when it is there already, null when it will not get there today.
+ */
+export function minutesToLevel(o: { soc: number; target: number; kwh: number; solar: number; load: number; now: Date; lat: number; lng: number }): number | null {
+  if (o.soc >= o.target) return 0;
+  const height = sunHeight(o.now, o.lat, o.lng);
+  if (height < 0.05) return null;
+  let need = (o.target - o.soc) / 100 * o.kwh;
+  for (let m = 0; m < 720; m += 5) {
+    const h = sunHeight(new Date(o.now.getTime() + m * 60000), o.lat, o.lng);
+    if (h <= 0) return null;
+    need -= (o.solar * h / height - o.load) / 1000 * 5 / 60;
+    if (need <= 0) return m + 5;
+  }
+  return null;
+}
+
+export interface IStringSample { at: number; pv1: number; pv2: number }
+
+/** Keep the samples of the last `minutes`. */
+export function recentSamples<T extends { at: number }>(samples: T[], now: number, minutes: number): T[] {
+  return samples.filter(s => s.at > now - minutes * 60000 && s.at <= now);
+}
+
+/**
+ * How far the weaker PV string lies under the other, in percent, averaged
+ * over the samples; null when they cover under 90 minutes or there is too
+ * little sun to tell. Averaging keeps passing clouds from counting (over one
+ * hour, clouds alone gave gaps up to 30% on the owner's system).
+ */
+export function stringGap(samples: IStringSample[]): number | null {
+  if (samples.length < 5) return null;
+  if (samples[samples.length - 1].at - samples[0].at < 90 * 60000) return null;
+  const a = samples.reduce((s, x) => s + x.pv1, 0) / samples.length;
+  const b = samples.reduce((s, x) => s + x.pv2, 0) / samples.length;
+  if (a + b < 1500) return null;
+  return Math.round((1 - Math.min(a, b) / Math.max(a, b)) * 100);
+}
+
+/** An on/off state with a margin, so a value hovering at the threshold does not flip it. */
+export function latch(active: boolean, value: number, on: number, off: number): boolean {
+  if (on >= off) return active ? value > off : value >= on;
+  return active ? value < off : value <= on;
+}
+
+/** Lifetime battery figures: energy returned per energy put in (%), and full cycles so far. */
+export function batteryWear(r: IReadings): { efficiency: number | null; cycles: number | null } {
+  const usable = r.capacityAh ? r.capacityAh * 51.2 / 1000 : 0;
+  return {
+    // meaningless until the battery has been through a few cycles
+    efficiency: r.charged && r.discharged && usable && r.charged > 5 * usable ? Math.round(r.discharged / r.charged * 1000) / 10 : null,
+    cycles: r.discharged !== null && usable ? Math.round(r.discharged / usable) : null
+  };
+}
+
+/** How good a day's solar is for the size of the system, from kWh per kW of panels. */
+export function rateSolarDay(kwh: number, kwp: number | null | undefined): { perKw: number; rating: string } | null {
+  if (!kwp || kwp <= 0 || !isFinite(kwh)) return null;
+  const y = kwh / kwp;
+  const rating = y >= 4.2 ? 'Excellent' : y >= 3.5 ? 'Very good' : y >= 2.8 ? 'Good' : y >= 2 ? 'Fair' : 'Low';
+  return { perKw: Math.round(y * 100) / 100, rating };
+}
+
+/** Solar kWh made per local day, from DeyeCloud day rows (granularity 2). */
+export function productionFromRows(rows: any[] | undefined, timeZone?: string): { [day: string]: number } {
+  const out: { [day: string]: number } = {};
+  (rows || []).forEach(r => {
+    const y = Number(r?.year), m = Number(r?.month), d = Number(r?.day);
+    const when = rowTime(r);
+    const day = y > 2000 && m >= 1 && m <= 12 && d >= 1 && d <= 31
+      ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+      : (when ? localDay(when, timeZone) : null);
+    const made = totalsFromDayRow(r).production;
+    if (day && made !== null && made >= 0) out[day] = made;
+  });
+  return out;
+}
