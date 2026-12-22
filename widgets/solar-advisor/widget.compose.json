@@ -1,0 +1,9 @@
+{
+  "name": { "en": "Spare solar and health" },
+  "height": 430,
+  "settings": [
+    { "id": "showHealth", "type": "checkbox", "title": { "en": "Show system health" }, "value": true },
+    { "id": "animations", "type": "checkbox", "title": { "en": "Animations" }, "value": true }
+  ],
+  "api": { "getData": { "method": "GET", "path": "/" } }
+}

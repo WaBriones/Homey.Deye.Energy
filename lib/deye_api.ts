@@ -1,5 +1,6 @@
 'use strict';
 
+import { addDays } from './energy_math';
 import axios, { AxiosRequestHeaders } from 'axios';
 import { log } from 'console';
 import { sha256 } from 'js-sha256';
@@ -323,6 +324,20 @@ export default class DeyeAPI {
     }
 
     throw new Error(`Error loading Device latest data! (${resp})`);
+  }
+
+  /** One day's profile of the given measure points (granularity 1). */
+  async getDeviceHistory(dc: DATA_CENTER, token: IDeyeToken, deviceSn: string, day: string, measurePoints: string[]): Promise<any[]> {
+    const resp = await axios.request(this.getPostRequestConfig(dc,token,'/v1.0/device/history',{
+      deviceSn, granularity: 1, startAt: day, endAt: addDays(day, 1), measurePoints
+    })).catch((err: any) => {
+      // DeyeCloud explains a refusal in the body
+      throw new Error(`Error loading Device history! (${err.response?.data?.code ?? ''} ${err.response?.data?.msg ?? err.message})`);
+    });
+
+    if(resp.data?.success) return resp.data.dataList ?? [];
+
+    throw new Error(`Error loading Device history! (${resp.data?.code} ${resp.data?.msg})`);
   }
 
   async getTimeOfUse(dc: DATA_CENTER, token: IDeyeToken, deviceSN: string): Promise<IDeyeTOUData> {

@@ -1,0 +1,198 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      #wrap {
+        --text: var(--homey-text-color, #1d1d1f);
+        --light: var(--homey-text-color-light, #8a8f98);
+        --line: var(--homey-line-color, rgba(128, 128, 128, 0.2));
+        --solar: #f59e0b;
+        --good: #22c55e;
+        --warn: #ef4444;
+        --c: var(--light);
+        display: flex;
+        flex-direction: column;
+        gap: var(--homey-su-3, 12px);
+        color: var(--text);
+      }
+      #wrap.good { --c: var(--good); }
+      #wrap.held { --c: var(--warn); }
+      #wrap.filling, #wrap.used { --c: var(--solar); }
+
+      #top { display: flex; align-items: center; gap: 12px; }
+      #lamp {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: color-mix(in srgb, var(--c) 18%, transparent);
+        color: var(--c);
+      }
+      #lamp svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .good #lamp, .held #lamp { animation: glow 2.4s ease-in-out infinite; }
+      @keyframes glow { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 12%, transparent); } }
+      #title { font-size: var(--homey-font-size-default, 17px); line-height: 22px; font-weight: 700; }
+      #sub { font-size: var(--homey-font-size-small, 14px); line-height: 19px; color: var(--light); }
+
+      #figures { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .fig b { display: block; font-size: 24px; line-height: 30px; font-weight: 700; white-space: nowrap; }
+      .fig span { font-size: 12px; line-height: 16px; color: var(--light); }
+
+      #bar { position: relative; height: 12px; border-radius: 6px; background: var(--line); }
+      #level { height: 100%; width: 0; border-radius: 6px; background: var(--good); transition: width 0.8s ease; }
+      #mark { position: absolute; left: 90%; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: 0.55; }
+      #barlabels { position: relative; display: flex; font-size: 12px; line-height: 16px; color: var(--light); margin-top: 5px; }
+      #barlabels i { position: absolute; left: 90%; transform: translateX(-50%); font-style: normal; }
+
+      #health { border-top: 1px solid var(--line); padding-top: 4px; }
+      .row { display: grid; grid-template-columns: 10px 74px 1fr; column-gap: 8px; align-items: baseline; padding: 5px 0; font-size: var(--homey-font-size-small, 14px); line-height: 19px; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); align-self: start; margin-top: 6px; }
+      .row.warn .dot { background: var(--warn); }
+      .row.na .dot { background: var(--light); opacity: 0.5; }
+      .row .k { font-weight: 600; }
+      .row .v { text-align: right; min-width: 0; }
+      .row .v small { display: block; font-size: 12px; line-height: 16px; color: var(--light); }
+      .row.warn .v small { color: var(--warn); }
+
+      #message { display: none; padding: 24px 8px; text-align: center; color: var(--light); }
+      .still * { animation: none !important; transition: none !important; }
+      @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+    </style>
+  </head>
+
+  <body class="homey-widget">
+    <div id="wrap">
+      <div id="message"></div>
+      <div id="content">
+        <div id="top">
+          <div id="lamp"><svg id="icon" viewBox="0 0 24 24" aria-hidden="true"></svg></div>
+          <div><div id="title"></div><div id="sub"></div></div>
+        </div>
+      </div>
+      <div id="figures">
+        <div class="fig"><b id="spare">-</b><span>Spare solar now</span></div>
+        <div class="fig"><b id="eta">-</b><span id="eta-label">Battery at 90%</span></div>
+      </div>
+      <div id="battery">
+        <div id="bar"><div id="level"></div><div id="mark"></div></div>
+        <div id="barlabels"><span id="soc"></span><i>90%</i></div>
+      </div>
+      <div id="health"></div>
+    </div>
+
+    <script type="text/javascript">
+      var $ = function (id) { return document.getElementById(id); };
+      var data = null;
+      var settings = {};
+      var afterRender = function () {};
+
+      var SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>';
+      var ICONS = {
+        held: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.4v.1"/>',
+        good: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+        filling: SUN,
+        used: SUN,
+        night: '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>'
+      };
+
+      function num(v, digits) { return v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }); }
+      function power(w) {
+        if (w === null || w === undefined) return '-';
+        return w >= 1000 ? num(w / 1000, 1) + ' kW' : num(w, 0) + ' W';
+      }
+      function time(ms) { return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); }
+      function span(min) {
+        var h = Math.floor(min / 60), m = Math.round(min % 60);
+        return (h ? h + ' h ' : '') + (m || !h ? m + ' min' : '');
+      }
+
+      function words(a) {
+        if (a.state === 'held') return ['Solar is going to waste', 'The battery cannot take more. Run something heavy now.'];
+        if (a.state === 'good') return ['Good time for heavy loads', a.minutes === 0 ? 'The battery is nearly full.' : 'The battery will be nearly full soon.'];
+        if (a.state === 'filling') return ['Solar is filling the battery', a.minutes === null ? 'At this pace it will not reach 90% today.' : 'Heavy loads can wait a little.'];
+        if (a.state === 'used') return ['The home uses all the solar', 'Nothing to spare right now.'];
+        return ['No sun right now', a.heldToday >= 10 ? 'Solar was held back for about ' + span(a.heldToday) + ' today.' : 'Back when the sun is up.'];
+      }
+
+      function row(name, value, note, state) {
+        var el = document.createElement('div');
+        el.className = 'row ' + state;
+        ['dot', 'k', 'v'].forEach(function (c, i) {
+          var s = document.createElement('span');
+          s.className = c;
+          if (i) s.textContent = i === 1 ? name : value;
+          if (i === 2 && note) { var n = document.createElement('small'); n.textContent = note; s.appendChild(n); }
+          el.appendChild(s);
+        });
+        return el;
+      }
+
+      function health(a) {
+        var box = $('health');
+        box.textContent = '';
+        var s = a.strings, b = a.battery, i = a.inverter, g = a.grid;
+        if (s.pv1 !== null && s.pv2 !== null) {
+          box.appendChild(row('Panels', power(s.pv1) + ' · ' + power(s.pv2),
+            s.warn ? 'One string makes ' + s.gap + '% less: shade, dirt or wiring?' : (s.gap === null ? 'Strings 1 and 2' : (s.gap < 10 ? 'Strings 1 and 2 match' : s.gap + '% apart, within normal')),
+            s.warn ? 'warn' : (s.gap === null ? 'na' : 'ok')));
+        }
+        var parts = [];
+        if (b.efficiency !== null) parts.push(num(b.efficiency, 0) + '% efficient');
+        if (b.cycles !== null) parts.push(b.cycles + ' cycles');
+        if (b.limit !== null) parts.push('max ' + power(b.limit));
+        box.appendChild(row('Battery', b.temp === null ? '-' : num(b.temp, 0) + ' °C', b.warn ? 'Outside its comfortable temperature' : parts.join(' · '), b.warn ? 'warn' : 'ok'));
+        box.appendChild(row('Inverter', (i.load === null ? '-' : i.load + '% load') + (i.temp > -50 ? ' · ' + num(i.temp, 0) + ' °C' : ''),
+          i.power === null ? '' : power(Math.max(0, i.power)) + (i.rated ? ' of ' + power(i.rated) : ''), i.warn ? 'warn' : 'ok'));
+        box.appendChild(row('Grid', g.outage ? 'Power cut' : (g.voltage === null ? '-' : num(g.voltage, 0) + ' V'),
+          g.outage ? 'Running on solar and battery' : (g.warn ? 'Outside ' : 'Normal is ') + g.low + '–' + g.high + ' V', g.warn ? 'warn' : (g.voltage === null ? 'na' : 'ok')));
+      }
+
+      function render() {
+        var a = data && data.ready ? data.advisor : null;
+        ['content', 'figures', 'battery', 'health'].forEach(function (id) { $(id).style.display = a ? '' : 'none'; });
+        $('message').style.display = a ? 'none' : 'block';
+        if (!a) {
+          $('wrap').className = '';
+          $('message').textContent = data && data.noDevice ? 'Add a Deye inverter to Homey to see its spare solar.' : 'Waiting for the first reading from the inverter. This widget needs the "Device" data source.';
+          afterRender();
+          return;
+        }
+        $('wrap').className = a.state + (settings.animations === false ? ' still' : '');
+        $('icon').innerHTML = ICONS[a.state];
+        var w = words(a);
+        $('title').textContent = w[0];
+        $('sub').textContent = w[1];
+        $('spare').textContent = power(a.spare);
+        $('eta').textContent = a.minutes === 0 ? 'Now' : (a.reachAt ? '~' + time(a.reachAt) : (a.state === 'night' ? '-' : 'Not today'));
+        $('eta-label').textContent = a.minutes ? 'At 90% in ' + span(a.minutes) : 'Battery at 90%';
+        $('level').style.width = Math.max(0, Math.min(100, data.soc || 0)) + '%';
+        $('soc').textContent = data.soc === null ? '' : 'Battery ' + num(data.soc, 0) + '%';
+        if (settings.showHealth === false) $('health').style.display = 'none';
+        else health(a);
+        afterRender();
+      }
+
+      function onHomeyReady(Homey) {
+        settings = Homey.getSettings() || {};
+        var ready = false, lastHeight = 0;
+        function fit() {
+          var style = getComputedStyle(document.body);
+          var height = Math.ceil($('wrap').getBoundingClientRect().height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom));
+          if (!ready) { ready = true; lastHeight = height; Homey.ready({ height: height }); }
+          else if (height !== lastHeight) { lastHeight = height; Homey.setHeight(height); }
+        }
+        afterRender = fit;
+        function update(d) { data = d; render(); }
+        function load() {
+          Homey.api('GET', '/', {}).then(update).catch(function () { if (!ready) update(null); });
+        }
+        Homey.on('deye_update', update);
+        window.addEventListener('resize', fit);
+        load();
+        setInterval(load, 60000);
+      }
+    </script>
+  </body>
+</html>

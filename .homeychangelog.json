@@ -16,5 +16,11 @@
   },
   "1.0.5": {
     "en": "Bill widget: home use split into solar, battery and grid, per day and in the savings."
+  },
+  "1.1.0": {
+    "en": "New widget 'Spare solar and health': when to run heavy loads, and whether the panels, battery, inverter and grid look normal. The cost calendar can now show each day's solar with a rating. New readings on the inverter (both panel strings, spare solar, time until the battery is 90% full, grid voltage, inverter load and battery health) and four Flow triggers."
+  },
+  "1.2.0": {
+    "en": "New Flow trigger: the sun is past its peak and the battery will not fill. Both solar triggers now come with a ready-made message for a notification, and say how much load you can add."
   }
 }

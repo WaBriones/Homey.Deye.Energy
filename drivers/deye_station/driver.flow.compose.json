@@ -3,54 +3,72 @@
     {
       "id": "measured_data_updated",
       "highlight": true,
-      "title": { "en": "Measured data updated" },
+      "title": {
+        "en": "Measured data updated"
+      },
       "$filter": "class=other",
       "tokens": [
         {
           "name": "measure_battery",
-          "title": { "en": "Battery charge" },
+          "title": {
+            "en": "Battery charge"
+          },
           "type": "number",
           "example": 89
         },
         {
           "name": "measure_battery_power",
-          "title": { "en": "Power from battery" },
+          "title": {
+            "en": "Power from battery"
+          },
           "type": "number",
           "example": 333
         },
         {
           "name": "measure_battery_temperature",
-          "title": { "en": "Battery temperature" },
+          "title": {
+            "en": "Battery temperature"
+          },
           "type": "number",
           "example": 19
         },
         {
           "name": "measure_ac_temperature",
-          "title": { "en": "Inverter temperature" },
+          "title": {
+            "en": "Inverter temperature"
+          },
           "type": "number",
           "example": 35
         },
         {
           "name": "measure_consumption_power",
-          "title": { "en": "Power consumption" },
+          "title": {
+            "en": "Power consumption"
+          },
           "type": "number",
           "example": 277
         },
         {
           "name": "measure_grid_power",
-          "title": { "en": "Power from grid" },
+          "title": {
+            "en": "Power from grid"
+          },
           "type": "number",
           "example": 7
         },
         {
           "name": "measure_solar_power",
-          "title": { "en": "Power from solar panels" },
+          "title": {
+            "en": "Power from solar panels"
+          },
           "type": "number",
           "example": 1000
         },
         {
           "name": "rawJSON",
-          "title": { "en": "Raw JSON data" },
+          "title": {
+            "en": "Raw JSON data"
+          },
           "type": "string",
           "example": "{\"batteryPower\":333,\"consumptionPower\":277,\"wirePower\":7,\"generationPower\":1000}"
         }
@@ -59,7 +77,9 @@
     {
       "id": "daily_data_updated",
       "highlight": true,
-      "title": { "en": "Daily data updated" },
+      "title": {
+        "en": "Daily data updated"
+      },
       "$filter": "class=other",
       "hint": {
         "en": "Only available if data source is set to 'Device'!"
@@ -67,25 +87,33 @@
       "tokens": [
         {
           "name": "daily_production",
-          "title": { "en": "Daily production" },
+          "title": {
+            "en": "Daily production"
+          },
           "type": "number",
           "example": 11.3
         },
         {
           "name": "daily_consumption",
-          "title": { "en": "Daily consumption" },
+          "title": {
+            "en": "Daily consumption"
+          },
           "type": "number",
           "example": 12.7
         },
         {
           "name": "daily_sell",
-          "title": { "en": "Daily energy sell" },
+          "title": {
+            "en": "Daily energy sell"
+          },
           "type": "number",
           "example": 1.2
         },
         {
           "name": "daily_buy",
-          "title": { "en": "Daily energy buy" },
+          "title": {
+            "en": "Daily energy buy"
+          },
           "type": "number",
           "example": 0
         }
@@ -93,7 +121,9 @@
     },
     {
       "id": "grid_available_true",
-      "title": { "en": "Grid available" },
+      "title": {
+        "en": "Grid available"
+      },
       "$filter": "class=other",
       "hint": {
         "en": "Only available if data source is set to 'Device'!"
@@ -101,7 +131,9 @@
     },
     {
       "id": "grid_available_false",
-      "title": { "en": "Grid unavailable" },
+      "title": {
+        "en": "Grid unavailable"
+      },
       "$filter": "class=other",
       "hint": {
         "en": "Only available if data source is set to 'Device'!"
@@ -109,27 +141,258 @@
     },
     {
       "id": "bill_cycle_ended",
-      "title": { "en": "Bill cycle ended" },
+      "title": {
+        "en": "Bill cycle ended"
+      },
       "$filter": "class=other",
       "hint": {
         "en": "When a new billing cycle starts. The tokens describe the cycle that just ended. Only available if data source is set to 'Device'!"
       },
       "tokens": [
-        { "name": "energy", "title": { "en": "Grid energy (kWh)" }, "type": "number", "example": 182.4 },
-        { "name": "cost", "title": { "en": "Grid cost" }, "type": "number", "example": 2836.31 },
-        { "name": "rate", "title": { "en": "Rate per kWh" }, "type": "number", "example": 15.55 },
-        { "name": "start", "title": { "en": "Cycle start" }, "type": "string", "example": "2026-11-15" },
-        { "name": "end", "title": { "en": "Next cycle start" }, "type": "string", "example": "2026-12-14" }
+        {
+          "name": "energy",
+          "title": {
+            "en": "Grid energy (kWh)"
+          },
+          "type": "number",
+          "example": 182.4
+        },
+        {
+          "name": "cost",
+          "title": {
+            "en": "Grid cost"
+          },
+          "type": "number",
+          "example": 2836.31
+        },
+        {
+          "name": "rate",
+          "title": {
+            "en": "Rate per kWh"
+          },
+          "type": "number",
+          "example": 15.55
+        },
+        {
+          "name": "start",
+          "title": {
+            "en": "Cycle start"
+          },
+          "type": "string",
+          "example": "2026-11-15"
+        },
+        {
+          "name": "end",
+          "title": {
+            "en": "Next cycle start"
+          },
+          "type": "string",
+          "example": "2026-12-14"
+        }
+      ]
+    },
+    {
+      "id": "solar_going_to_waste",
+      "highlight": true,
+      "title": {
+        "en": "Solar is about to go to waste"
+      },
+      "$filter": "class=other",
+      "hint": {
+        "en": "The battery will soon be 90% full, or solar is already held back: a good moment to run heavy loads. At most once a day. How early is set in the device's settings. Only available if data source is set to 'Device'!"
+      },
+      "tokens": [
+        {
+          "name": "message",
+          "title": {
+            "en": "Ready-made message"
+          },
+          "type": "string",
+          "example": "Battery 81% with solar to spare. Safe to run heavy loads: you can add up to about 5.3 kW, like another AC."
+        },
+        {
+          "name": "room",
+          "title": {
+            "en": "Load that can be added (W)"
+          },
+          "type": "number",
+          "example": 4200
+        },
+        {
+          "name": "spare",
+          "title": {
+            "en": "Spare solar (W)"
+          },
+          "type": "number",
+          "example": 4200
+        },
+        {
+          "name": "battery",
+          "title": {
+            "en": "Battery charge (%)"
+          },
+          "type": "number",
+          "example": 82
+        },
+        {
+          "name": "minutes",
+          "title": {
+            "en": "Minutes until 90%"
+          },
+          "type": "number",
+          "example": 40
+        }
+      ]
+    },
+    {
+      "id": "battery_will_not_fill",
+      "highlight": true,
+      "title": {
+        "en": "The sun is past its peak and the battery will not fill"
+      },
+      "$filter": "class=other",
+      "hint": {
+        "en": "From 75 minutes after the sun's highest point, when the battery is on course for less than 80% today (change it in the device's settings): a good moment to turn things off. At most once a day. Only available if data source is set to 'Device'!"
+      },
+      "tokens": [
+        {
+          "name": "message",
+          "title": {
+            "en": "Ready-made message"
+          },
+          "type": "string",
+          "example": "The sun is past its peak. Battery 62%, on course for only about 70% today; the home is using 2.6 kW. Turn off an AC you don't need to save it for tonight."
+        },
+        {
+          "name": "battery",
+          "title": {
+            "en": "Battery charge (%)"
+          },
+          "type": "number",
+          "example": 62
+        },
+        {
+          "name": "forecast",
+          "title": {
+            "en": "Highest charge expected today (%)"
+          },
+          "type": "number",
+          "example": 70
+        },
+        {
+          "name": "load",
+          "title": {
+            "en": "Home use (W)"
+          },
+          "type": "number",
+          "example": 2600
+        }
+      ]
+    },
+    {
+      "id": "pv_strings_differ",
+      "title": {
+        "en": "The solar panel strings do not match"
+      },
+      "$filter": "class=other",
+      "hint": {
+        "en": "One string made at least 25% less than the other over two hours, so clouds alone rarely set it off. At most once a day. Not for systems whose strings differ by design. Only available if data source is set to 'Device'!"
+      },
+      "tokens": [
+        {
+          "name": "pv1",
+          "title": {
+            "en": "Panels 1 power (W)"
+          },
+          "type": "number",
+          "example": 3800
+        },
+        {
+          "name": "pv2",
+          "title": {
+            "en": "Panels 2 power (W)"
+          },
+          "type": "number",
+          "example": 2100
+        },
+        {
+          "name": "gap",
+          "title": {
+            "en": "Difference (%)"
+          },
+          "type": "number",
+          "example": 45
+        }
+      ]
+    },
+    {
+      "id": "grid_voltage_out_of_range",
+      "title": {
+        "en": "Grid voltage is too high or too low"
+      },
+      "$filter": "class=other",
+      "hint": {
+        "en": "The limits are in the device's settings. A power cut does not count. Only available if data source is set to 'Device'!"
+      },
+      "tokens": [
+        {
+          "name": "voltage",
+          "title": {
+            "en": "Grid voltage (V)"
+          },
+          "type": "number",
+          "example": 196.5
+        },
+        {
+          "name": "problem",
+          "title": {
+            "en": "Problem (high or low)"
+          },
+          "type": "string",
+          "example": "low"
+        }
+      ]
+    },
+    {
+      "id": "inverter_load_high",
+      "title": {
+        "en": "Inverter load is high"
+      },
+      "$filter": "class=other",
+      "hint": {
+        "en": "The limit is in the device's settings. Only available if data source is set to 'Device'!"
+      },
+      "tokens": [
+        {
+          "name": "load",
+          "title": {
+            "en": "Inverter load (%)"
+          },
+          "type": "number",
+          "example": 92
+        },
+        {
+          "name": "power",
+          "title": {
+            "en": "Inverter power (W)"
+          },
+          "type": "number",
+          "example": 7360
+        }
       ]
     },
     {
       "id": "measure_battery_power_changed",
-      "title": { "en": "Power from the battery changed" },
+      "title": {
+        "en": "Power from the battery changed"
+      },
       "deprecated": true,
       "tokens": [
         {
           "name": "measure_battery_power",
-          "title": { "en": "Power from the battery" },
+          "title": {
+            "en": "Power from the battery"
+          },
           "type": "number",
           "example": 333
         }
@@ -137,12 +400,16 @@
     },
     {
       "id": "measure_consumption_power_changed",
-      "title": { "en": "Power consumption of the house changed" },
+      "title": {
+        "en": "Power consumption of the house changed"
+      },
       "deprecated": true,
       "tokens": [
         {
           "name": "measure_consumption_power",
-          "title": { "en": "Power consumption of the house" },
+          "title": {
+            "en": "Power consumption of the house"
+          },
           "type": "number",
           "example": 277
         }
@@ -150,12 +417,16 @@
     },
     {
       "id": "measure_grid_power_changed",
-      "title": { "en": "Power used from the grid changed" },
+      "title": {
+        "en": "Power used from the grid changed"
+      },
       "deprecated": true,
       "tokens": [
         {
           "name": "measure_grid_power",
-          "title": { "en": "Power used from the grid" },
+          "title": {
+            "en": "Power used from the grid"
+          },
           "type": "number",
           "example": 7
         }
@@ -163,12 +434,16 @@
     },
     {
       "id": "measure_solar_power_changed",
-      "title": { "en": "Power from the solar panels changed" },
+      "title": {
+        "en": "Power from the solar panels changed"
+      },
       "deprecated": true,
       "tokens": [
         {
           "name": "measure_solar_power",
-          "title": { "en": "Power from the solar panels" },
+          "title": {
+            "en": "Power from the solar panels"
+          },
           "type": "number",
           "example": 1000
         }
@@ -178,7 +453,9 @@
   "conditions": [
     {
       "id": "grid_available",
-      "title": { "en": "Grid !{{available|unavailable}}" },
+      "title": {
+        "en": "Grid !{{available|unavailable}}"
+      },
       "$filter": "class=other",
       "hint": {
         "en": "Only available if data source is set to 'Device'!"
@@ -186,17 +463,23 @@
     },
     {
       "id": "battery_charging",
-      "title": { "en": "!{{Battery|Battery not}} charging"},
+      "title": {
+        "en": "!{{Battery|Battery not}} charging"
+      },
       "$filter": "class=other"
     },
     {
       "id": "grid_feeding",
-      "title": { "en": "!{{Feeding|Not feeding}} the grid"},
+      "title": {
+        "en": "!{{Feeding|Not feeding}} the grid"
+      },
       "$filter": "class=other"
     },
     {
       "id": "solar_production",
-      "title": { "en": "Solar power !{{available|unavailable}}" },
+      "title": {
+        "en": "Solar power !{{available|unavailable}}"
+      },
       "$filter": "class=other"
     }
   ],
@@ -217,15 +500,29 @@
         {
           "type": "date",
           "name": "date",
-          "title": { "en": "Date" }
+          "title": {
+            "en": "Date"
+          }
         },
         {
           "type": "dropdown",
           "name": "which",
-          "title": { "en": "Which day" },
+          "title": {
+            "en": "Which day"
+          },
           "values": [
-            { "id": "start", "label": { "en": "first day of the new bill cycle" } },
-            { "id": "end", "label": { "en": "last day of the current bill cycle" } }
+            {
+              "id": "start",
+              "label": {
+                "en": "first day of the new bill cycle"
+              }
+            },
+            {
+              "id": "end",
+              "label": {
+                "en": "last day of the current bill cycle"
+              }
+            }
           ]
         }
       ]
@@ -233,7 +530,7 @@
     {
       "id": "set_max_sell_power",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set Work Mode 'Max Sell Power' to..."
       },
       "titleFormatted": {
@@ -255,7 +552,7 @@
     {
       "id": "set_solar_sell",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Solar Sell' to..."
       },
       "titleFormatted": {
@@ -269,8 +566,18 @@
             "en": "On/Off"
           },
           "values": [
-            { "id": "on", "title": { "en": "On" } },
-            { "id": "off", "title": { "en": "Off" } }
+            {
+              "id": "on",
+              "title": {
+                "en": "On"
+              }
+            },
+            {
+              "id": "off",
+              "title": {
+                "en": "Off"
+              }
+            }
           ]
         }
       ]
@@ -278,7 +585,7 @@
     {
       "id": "set_work_mode",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Work Mode' to..."
       },
       "titleFormatted": {
@@ -292,9 +599,24 @@
             "en": "Work Mode"
           },
           "values": [
-            { "id": "SELLING_FIRST", "title": { "en": "Selling First" } },
-            { "id": "ZERO_EXPORT_TO_LOAD", "title": { "en": "Zero Export To Load" } },
-            { "id": "ZERO_EXPORT_TO_CT", "title": { "en": "Zero Export to CT" } }
+            {
+              "id": "SELLING_FIRST",
+              "title": {
+                "en": "Selling First"
+              }
+            },
+            {
+              "id": "ZERO_EXPORT_TO_LOAD",
+              "title": {
+                "en": "Zero Export To Load"
+              }
+            },
+            {
+              "id": "ZERO_EXPORT_TO_CT",
+              "title": {
+                "en": "Zero Export to CT"
+              }
+            }
           ]
         }
       ]
@@ -302,7 +624,7 @@
     {
       "id": "set_energy_pattern",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Energy Pattern' to..."
       },
       "titleFormatted": {
@@ -316,8 +638,18 @@
             "en": "Energy Pattern"
           },
           "values": [
-            { "id": "BATTERY_FIRST", "title": { "en": "Battery First" } },
-            { "id": "LOAD_FIRST", "title": { "en": "Load First" } }
+            {
+              "id": "BATTERY_FIRST",
+              "title": {
+                "en": "Battery First"
+              }
+            },
+            {
+              "id": "LOAD_FIRST",
+              "title": {
+                "en": "Load First"
+              }
+            }
           ]
         }
       ]
@@ -325,7 +657,7 @@
     {
       "id": "set_grid_peak_shaving",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Grid Peak Shaving'..."
       },
       "titleFormatted": {
@@ -339,8 +671,18 @@
             "en": "On/Off"
           },
           "values": [
-            { "id": "on", "title": { "en": "On" } },
-            { "id": "off", "title": { "en": "Off" } }
+            {
+              "id": "on",
+              "title": {
+                "en": "On"
+              }
+            },
+            {
+              "id": "off",
+              "title": {
+                "en": "Off"
+              }
+            }
           ]
         },
         {
@@ -376,14 +718,54 @@
           "type": "multiselect",
           "conjunction": "and",
           "values": [
-            { "id": "NEVER", "title": { "en": "Never" } },
-            { "id": "MONDAY", "title": { "en": "Monday" } },
-            { "id": "TUESDAY", "title": { "en": "Tuesday" } },
-            { "id": "WEDNESDAY", "title": { "en": "Wednesday" } },
-            { "id": "THURSDAY", "title": { "en": "Thursday" } },
-            { "id": "FRIDAY", "title": { "en": "Friday" } },
-            { "id": "SATURDAY", "title": { "en": "Saturday" } },
-            { "id": "SUNDAY", "title": { "en": "Sunday" } }
+            {
+              "id": "NEVER",
+              "title": {
+                "en": "Never"
+              }
+            },
+            {
+              "id": "MONDAY",
+              "title": {
+                "en": "Monday"
+              }
+            },
+            {
+              "id": "TUESDAY",
+              "title": {
+                "en": "Tuesday"
+              }
+            },
+            {
+              "id": "WEDNESDAY",
+              "title": {
+                "en": "Wednesday"
+              }
+            },
+            {
+              "id": "THURSDAY",
+              "title": {
+                "en": "Thursday"
+              }
+            },
+            {
+              "id": "FRIDAY",
+              "title": {
+                "en": "Friday"
+              }
+            },
+            {
+              "id": "SATURDAY",
+              "title": {
+                "en": "Saturday"
+              }
+            },
+            {
+              "id": "SUNDAY",
+              "title": {
+                "en": "Sunday"
+              }
+            }
           ]
         }
       ]
@@ -391,7 +773,7 @@
     {
       "id": "set_time_use_settings",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Time Of Use' timeslot..."
       },
       "titleFormatted": {
@@ -409,12 +791,42 @@
           "type": "multiselect",
           "conjunction": "and",
           "values": [
-            { "id": "0", "title": { "en": "Timeslot 1" } },
-            { "id": "1", "title": { "en": "Timeslot 2" } },
-            { "id": "2", "title": { "en": "Timeslot 3" } },
-            { "id": "3", "title": { "en": "Timeslot 4" } },
-            { "id": "4", "title": { "en": "Timeslot 5" } },
-            { "id": "5", "title": { "en": "Timeslot 6" } }
+            {
+              "id": "0",
+              "title": {
+                "en": "Timeslot 1"
+              }
+            },
+            {
+              "id": "1",
+              "title": {
+                "en": "Timeslot 2"
+              }
+            },
+            {
+              "id": "2",
+              "title": {
+                "en": "Timeslot 3"
+              }
+            },
+            {
+              "id": "3",
+              "title": {
+                "en": "Timeslot 4"
+              }
+            },
+            {
+              "id": "4",
+              "title": {
+                "en": "Timeslot 5"
+              }
+            },
+            {
+              "id": "5",
+              "title": {
+                "en": "Timeslot 6"
+              }
+            }
           ]
         },
         {
@@ -424,8 +836,18 @@
             "en": "Grid On/Off"
           },
           "values": [
-            { "id": "on", "title": { "en": "On" } },
-            { "id": "off", "title": { "en": "Off" } }
+            {
+              "id": "on",
+              "title": {
+                "en": "On"
+              }
+            },
+            {
+              "id": "off",
+              "title": {
+                "en": "Off"
+              }
+            }
           ]
         },
         {
@@ -435,8 +857,18 @@
             "en": "Gen On/Off"
           },
           "values": [
-            { "id": "on", "title": { "en": "On" } },
-            { "id": "off", "title": { "en": "Off" } }
+            {
+              "id": "on",
+              "title": {
+                "en": "On"
+              }
+            },
+            {
+              "id": "off",
+              "title": {
+                "en": "Off"
+              }
+            }
           ]
         },
         {
@@ -464,7 +896,7 @@
     {
       "id": "set_battery_grid_charge",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Battery Grid Charge' to..."
       },
       "titleFormatted": {
@@ -478,8 +910,18 @@
             "en": "On/Off"
           },
           "values": [
-            { "id": "on", "title": { "en": "On" } },
-            { "id": "off", "title": { "en": "Off" } }
+            {
+              "id": "on",
+              "title": {
+                "en": "On"
+              }
+            },
+            {
+              "id": "off",
+              "title": {
+                "en": "Off"
+              }
+            }
           ]
         }
       ]
@@ -487,7 +929,7 @@
     {
       "id": "set_battery_gen_charge",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Battery Gen Charge' to..."
       },
       "titleFormatted": {
@@ -501,8 +943,18 @@
             "en": "On/Off"
           },
           "values": [
-            { "id": "on", "title": { "en": "On" } },
-            { "id": "off", "title": { "en": "Off" } }
+            {
+              "id": "on",
+              "title": {
+                "en": "On"
+              }
+            },
+            {
+              "id": "off",
+              "title": {
+                "en": "Off"
+              }
+            }
           ]
         }
       ]
@@ -510,7 +962,7 @@
     {
       "id": "set_battery_max_discharge_current",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Battery Max Discharge Current' to..."
       },
       "titleFormatted": {
@@ -532,7 +984,7 @@
     {
       "id": "set_battery_max_charge_current",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Battery Max Charge Current' to..."
       },
       "titleFormatted": {
@@ -554,7 +1006,7 @@
     {
       "id": "set_battery_low",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Battery Low' to..."
       },
       "titleFormatted": {
@@ -576,7 +1028,7 @@
     {
       "id": "set_battery_grid_charge_current",
       "$filter": "class=other",
-      "title": { 
+      "title": {
         "en": "Set 'Battery Grid Charge Current' to..."
       },
       "titleFormatted": {

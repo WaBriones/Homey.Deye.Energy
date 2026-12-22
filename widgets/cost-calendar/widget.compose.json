@@ -1,9 +1,31 @@
 {
   "name": {
-    "en": "Daily cost calendar"
+    "en": "Daily cost and solar calendar"
   },
-  "height": 400,
+  "height": 440,
   "settings": [
+    {
+      "id": "view",
+      "type": "dropdown",
+      "title": {
+        "en": "Open with"
+      },
+      "value": "cost",
+      "values": [
+        {
+          "id": "cost",
+          "title": {
+            "en": "Grid cost"
+          }
+        },
+        {
+          "id": "solar",
+          "title": {
+            "en": "Solar"
+          }
+        }
+      ]
+    },
     {
       "id": "weekStart",
       "type": "dropdown",
@@ -39,6 +61,10 @@
     "getData": {
       "method": "GET",
       "path": "/"
+    },
+    "getSolar": {
+      "method": "GET",
+      "path": "/solar"
     }
   }
 }

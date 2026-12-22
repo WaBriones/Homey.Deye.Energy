@@ -121,7 +121,7 @@ Accumulators and day snapshots live in the inverter device's store
 
 ## Status
 
-- Compiles, passes `homey app validate --level publish`, 44 unit tests pass.
+- Compiles, passes `homey app validate --level publish`, 58 unit tests pass.
 - Past bills (1.0.1) checked only in a browser with a mocked Homey. The
   DeyeCloud day totals over a multi-day range (granularity 2) are NOT yet
   seen on the real Homey: check `GET /api/app/com.briones.deye/bills`.
@@ -196,6 +196,52 @@ Accumulators and day snapshots live in the inverter device's store
   before 1.0.2) it sends one Homey notification a week ahead asking for a
   repair login. App Web API: `GET /token` (expiry, `canRenew`, no secrets),
   `POST /token/renew` (renew now, for testing).
+
+- Inverter readings (2026-12-22): App Web API `GET /inverter` returns every
+  field the inverter reports now; `?date=YYYY-MM-DD` returns that day's PV
+  string profile (about every 3 minutes) from DeyeCloud `/v1.0/device/history`.
+  That call needs `endAt` even for granularity 1 (the docs say optional) and
+  refuses 10 measure points ("list too long"), so they are asked three at a
+  time and merged by time. Checked on the owner's Homey. Read-only.
+
+- Spare solar and health (1.1.0, 2026-12-22): `updateAdvice()` in the inverter
+  device runs after each new reading (Device mode only), sets the capabilities
+  `measure_solar_spare`, `battery_minutes_to_90`, `solar_held_back`,
+  `measure_pv1_power`, `measure_pv2_power`, `inverter_load`,
+  `measure_grid_voltage`, `battery_charge_limit`, `battery_efficiency`,
+  `battery_cycles`, starts the triggers `solar_going_to_waste` and
+  `pv_strings_differ` (each at most once a day, store `alertDays`),
+  `grid_voltage_out_of_range` and `inverter_load_high` (limits in the settings),
+  and fills `advisor` in the dashboard data for the `solar-advisor` widget.
+  Estimates, not reported by the inverter: `solarHeldBack` (the battery's
+  `ChargeCurrentLimit` steps 251, 125, 62, 31, 15 A as it fills; charging at
+  that limit, or full with the panels at 370 V or more, means held back) and
+  `minutesToLevel` (last 30 minutes' solar and load, solar following the sun's
+  height). Backtested on 11 to 22 December 2026: held back matched the days the
+  battery filled; the time to 90% was within minutes under a steady sky and
+  rough on cloudy days. `stringGap` averages two hours: one hour gave gaps up to
+  30% from clouds alone. Minutes held back per day: store `heldBackByDay`,
+  counted from 1.1.0 on.
+- Solar view in `cost-calendar` (1.1.0): tabs Grid cost and Solar. Solar days
+  come from `getSolarReport()` (DeyeCloud day totals, store `productionByDay`,
+  today live), rated by kWh per kW of installed panels (`rateSolarDay`). A low
+  day can also mean a full battery and an empty house, not little sun.
+- App Web API `GET /dashboard` and `GET /solar` return what the widgets show.
+- The widgets were checked in a browser with real data; the 1.1.0 triggers by
+  replaying real days, NOT yet by a real daytime Flow.
+- A widget without both preview PNGs makes `homey app build` stop half way: do
+  not install `.homeybuild` after a failed validate or build (it took the app
+  down for a few minutes on 2026-12-22).
+
+- Solar alerts (1.2.0, 2026-12-22): trigger `battery_will_not_fill` (from 75
+  minutes past the sun's peak, when `forecastPeakLevel` is under the setting
+  `batteryEnough`, 80%; replaying 11 to 22 December it fired on 4 days, all of
+  which stayed under 80%). It and `solar_going_to_waste` carry a ready-made
+  `message` token; `room` is the load that fits on spare solar within 90% of
+  the inverter's rated power. `POST /alerts/test` with `{ which: 'waste' |
+  'short' }` starts either trigger with sample figures. The owner's Homey has a
+  push Flow for each; in a standard Flow made over the API a trigger token is
+  written `[[message]]`.
 
 ## Conventions
 

@@ -1,0 +1,19 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Battery efficiency"
+  },
+  "units": {
+    "en": "%"
+  },
+  "decimals": 1,
+  "chartType": "stepLine",
+  "insights": true,
+  "desc": {
+    "en": "Energy the battery gave back per energy put in, over its lifetime."
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/drivers/deye_station/assets/battery.svg"
+}

@@ -16,6 +16,22 @@
         color: var(--text);
       }
 
+      #tabs { display: flex; padding: 3px; gap: 3px; border-radius: 10px; background: var(--line); }
+      #tabs button {
+        flex: 1;
+        border: 0;
+        border-radius: 8px;
+        padding: 5px 0;
+        background: transparent;
+        color: var(--light);
+        font: inherit;
+        font-size: var(--homey-font-size-small, 14px);
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      #tabs button.on { background: var(--homey-background-color, #fff); color: var(--text); }
+
       #head { display: flex; align-items: center; justify-content: space-between; }
       #month {
         font-size: var(--homey-font-size-default, 17px);
@@ -137,6 +153,10 @@
 
   <body class="homey-widget">
     <div id="wrap">
+      <div id="tabs">
+        <button id="tab-cost">Grid cost</button>
+        <button id="tab-solar">Solar</button>
+      </div>
       <div id="message"></div>
 
       <div id="head">
@@ -158,6 +178,9 @@
     <script type="text/javascript">
       var $ = function (id) { return document.getElementById(id); };
       var data = null;
+      var solar = null;     // the solar report, read when its tab is first opened
+      var mode = 'cost';
+      var loadSolar = function () {};
       var settings = {};
       var view = null;      // month on screen, 'YYYY-MM'
       var selected = null;  // day whose details are shown
@@ -187,13 +210,13 @@
       }
 
       // green for a cheap day, amber for an average one, red for double the average
-      function heat(ratio) {
+      function heat(ratio, alpha) {
         var stops = [[34, 197, 94], [245, 158, 11], [239, 68, 68]];
         var r = Math.max(0, Math.min(1, ratio)) * 2;
         var a = stops[Math.min(1, Math.floor(r))], b = stops[Math.min(2, Math.floor(r) + 1)];
         var t = r - Math.min(1, Math.floor(r));
         var c = a.map(function (x, i) { return Math.round(x + (b[i] - x) * t); });
-        return 'rgba(' + c.join(',') + ',' + (0.22 + 0.4 * Math.min(1, ratio)).toFixed(2) + ')';
+        return 'rgba(' + c.join(',') + ',' + (alpha || 0.22 + 0.4 * Math.min(1, ratio)).toFixed(2) + ')';
       }
 
       function show(ids, visible) {
@@ -214,9 +237,27 @@
         tween = requestAnimationFrame(step);
       }
 
+      // what the calendar shows: { today, days: { day: [kWh, cost?] }, cycleStart }
+      function source() {
+        if (mode === 'cost') return data && data.ready ? data.calendar : null;
+        if (!solar || !solar.ready) return null;
+        var days = {};
+        Object.keys(solar.days).forEach(function (k) { days[k] = [solar.days[k].kwh]; });
+        return { today: solar.today, days: days, cycleStart: null };
+      }
+
+      function solarNote(day) {
+        var s = solar.days[day];
+        var text = ' · ' + kwh(s.kwh);
+        if (day === solar.today) text += ' so far';
+        if (s.rating) text += ' · ' + s.rating;
+        if (s.held >= 10) text += ' · held back ' + (s.held >= 90 ? number(s.held / 60, 1) + ' h' : s.held + ' min');
+        return text;
+      }
+
       function describe(day) {
-        var cal = data.calendar;
-        var priced = data.rate > 0;
+        var cal = source();
+        var priced = mode === 'cost' && data.rate > 0;
         var entry = cal.days[day];
         var label = day === cal.today ? 'Today' : toDate(day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
         var el = $('detail');
@@ -226,6 +267,7 @@
         el.appendChild(b);
         var rest;
         if (!entry) rest = day > cal.today ? '' : ' · no record';
+        else if (mode === 'solar') rest = solarNote(day);
         else rest = ' · ' + kwh(entry[0]) + (priced ? ' · ' + money(entry[1]) : '') + (day === cal.today ? ' so far' : '');
         el.appendChild(document.createTextNode(rest));
       }
@@ -235,10 +277,16 @@
         $('wrap').classList.toggle('still', !animated);
         var parts = ['head', 'weekdays', 'grid', 'detail', 'tiles'];
 
-        if (!data || !data.ready || !data.calendar) {
+        $('tab-cost').className = mode === 'cost' ? 'on' : '';
+        $('tab-solar').className = mode === 'solar' ? 'on' : '';
+
+        var cal = source();
+        if (!cal) {
           show(parts, false);
           $('message').style.display = 'block';
-          $('message').textContent = data && data.noDevice
+          if (mode === 'solar' && !(data && data.noDevice)) {
+            $('message').textContent = solar && solar.failed ? 'The solar history could not be read. Trying again in a minute.' : 'Reading your solar history…';
+          } else $('message').textContent = data && data.noDevice
             ? 'Add a Deye inverter to Homey to see what each day costs.'
             : (data && data.ready
               ? 'The calendar needs the "Device" data source. Change it in the inverter\'s settings.'
@@ -249,8 +297,7 @@
         $('message').style.display = 'none';
         show(parts, true);
 
-        var cal = data.calendar;
-        var priced = data.rate > 0;
+        var priced = mode === 'cost' && data.rate > 0;
         var idx = priced ? 1 : 0;
         var format = priced ? money : kwh;
         var recorded = Object.keys(cal.days).sort();
@@ -309,7 +356,12 @@
             v.textContent = compact(value, priced);
             cell.appendChild(v);
             cell.classList.add('has');
-            cell.style.backgroundColor = heat(avgAll > 0 ? value / (2 * avgAll) : 0);
+            if (mode === 'cost') cell.style.backgroundColor = heat(avgAll > 0 ? value / (2 * avgAll) : 0);
+            else {
+              // red for no sun, amber for half, green for an excellent day for this many panels
+              var best = solar.kwp ? 4.2 * solar.kwp : 1.5 * avgAll;
+              cell.style.backgroundColor = day === cal.today ? 'transparent' : heat(best > 0 ? 1 - value / best : 1, 0.42);
+            }
           } else {
             cell.classList.add('empty');
             if (day > cal.today) cell.classList.add('future');
@@ -321,10 +373,10 @@
         }
 
         // only play the entrance when the month on screen changed
-        var entering = animated && drawn !== view;
+        var entering = animated && drawn !== mode + view;
         grid.classList.remove('pop');
         if (entering) { void grid.offsetWidth; grid.classList.add('pop'); }
-        drawn = view;
+        drawn = mode + view;
 
         var shownDay = selected && selected.slice(0, 7) === view ? selected : (view === thisMonth ? cal.today : null);
         if (shownDay) describe(shownDay);
@@ -333,7 +385,7 @@
         countTo(total, format, animated);
         $('t-avg').textContent = doneDays ? format(doneTotal / doneDays) : '-';
         $('t-max').textContent = max ? format(max.value) : '-';
-        $('t-max-label').textContent = max ? 'Highest · ' + new Date(y, m - 1, max.day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'Highest day';
+        $('t-max-label').textContent = max ? (mode === 'solar' ? 'Best · ' : 'Highest · ') + new Date(y, m - 1, max.day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : (mode === 'solar' ? 'Best day' : 'Highest day');
         afterRender();
       }
 
@@ -344,6 +396,16 @@
         selected = null;
         render();
       }
+
+      function setMode(next) {
+        if (mode === next) return;
+        mode = next;
+        shownTotal = 0;
+        if (mode === 'solar') loadSolar();
+        render();
+      }
+      $('tab-cost').addEventListener('click', function () { setMode('cost'); });
+      $('tab-solar').addEventListener('click', function () { setMode('solar'); });
 
       $('prev').addEventListener('click', function () { shift(-1); });
       $('next').addEventListener('click', function () { shift(1); });
@@ -362,6 +424,7 @@
 
       function onHomeyReady(Homey) {
         settings = Homey.getSettings() || {};
+        if (settings.view === 'solar') mode = 'solar';
         var ready = false;
         var lastHeight = 0;
 
@@ -381,6 +444,10 @@
 
         function update(d) {
           data = d;
+          // keep today's solar live between two reads of the report
+          if (solar && solar.ready && d && d.today && d.today.production !== null && d.calendar && d.calendar.today === solar.today && solar.days[solar.today]) {
+            solar.days[solar.today].kwh = d.today.production;
+          }
           render();
         }
 
@@ -389,6 +456,19 @@
             if (!ready) update(null);
           });
         }
+
+        var solarAt = 0;
+        loadSolar = function () {
+          var fresh = solar && solar.ready ? 15 * 60000 : 55000;
+          if (Date.now() - solarAt < fresh) return;
+          solarAt = Date.now();
+          Homey.api('GET', '/solar', {}).then(function (r) { solar = r; render(); }).catch(function () {
+            if (!solar || !solar.ready) solar = { failed: true };
+            render();
+          });
+        };
+        if (mode === 'solar') loadSolar();
+        setInterval(function () { if (mode === 'solar') loadSolar(); }, 60000);
 
         Homey.on('deye_update', update);
         window.addEventListener('resize', fit);

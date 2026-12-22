@@ -49,6 +49,13 @@ export default class DeyeApp extends Homey.App {
     return device.getDayHistory(date);
   }
 
+  /** Solar kWh per day for the past year, for the calendar widget. */
+  async getSolarReport() {
+    const device = this.dashboardDevice();
+    if (!device) return { ready: false, noDevice: true };
+    return device.getSolarReport();
+  }
+
   /** The past year of billing cycles, for the bill widget. */
   async getBillHistory() {
     const device = this.dashboardDevice();
@@ -74,6 +81,20 @@ export default class DeyeApp extends Homey.App {
     const device = this.dashboardDevice();
     if (!device) throw new Error('No Deye inverter in Homey.');
     return device.renewTokenNow();
+  }
+
+  /** Every field the inverter reports right now (PV strings, battery limits, ...), or a day's PV string profile. Read-only. */
+  async getInverterReadings(date?: string) {
+    const device = this.dashboardDevice();
+    if (!device) throw new Error('No Deye inverter in Homey.');
+    return device.getInverterReadings(date);
+  }
+
+  /** Start a solar alert Flow with sample figures. */
+  async testAlert(which: any) {
+    const device = this.dashboardDevice();
+    if (!device) throw new Error('No Deye inverter in Homey.');
+    return device.testAlert(which);
   }
 
   /** Push fresh data to open widgets. */

@@ -1,0 +1,19 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Battery at 90% in"
+  },
+  "units": {
+    "en": "min"
+  },
+  "decimals": 0,
+  "chartType": "stepLine",
+  "insights": true,
+  "desc": {
+    "en": "Estimate: minutes until the battery is 90% full at the present pace. Empty when it will not get there today."
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/drivers/deye_station/assets/battery_charging.svg"
+}
