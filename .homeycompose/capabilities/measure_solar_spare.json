@@ -10,7 +10,7 @@
   "chartType": "stepLine",
   "insights": true,
   "desc": {
-    "en": "Solar power the home does not use right now. It charges the battery or goes to the grid."
+    "en": "Estimate: solar beyond what the home uses and the battery takes. 0 while the battery takes it all."
   },
   "getable": true,
   "setable": false,

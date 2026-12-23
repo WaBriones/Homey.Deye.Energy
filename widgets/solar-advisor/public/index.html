@@ -36,8 +36,8 @@
       #title { font-size: var(--homey-font-size-default, 17px); line-height: 22px; font-weight: 700; }
       #sub { font-size: var(--homey-font-size-small, 14px); line-height: 19px; color: var(--light); }
 
-      #figures { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-      .fig b { display: block; font-size: 24px; line-height: 30px; font-weight: 700; white-space: nowrap; }
+      #figures { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 8px; }
+      .fig b { display: block; font-size: 20px; line-height: 27px; font-weight: 700; white-space: nowrap; }
       .fig span { font-size: 12px; line-height: 16px; color: var(--light); }
 
       #bar { position: relative; height: 12px; border-radius: 6px; background: var(--line); }
@@ -72,7 +72,8 @@
         </div>
       </div>
       <div id="figures">
-        <div class="fig"><b id="spare">-</b><span>Spare solar now</span></div>
+        <div class="fig"><b id="charge">-</b><span>To battery</span></div>
+        <div class="fig"><b id="spare">-</b><span>Spare solar</span></div>
         <div class="fig"><b id="eta">-</b><span id="eta-label">Battery at 90%</span></div>
       </div>
       <div id="battery">
@@ -109,10 +110,10 @@
       }
 
       function words(a) {
-        if (a.state === 'held') return ['Solar is going to waste', 'The battery cannot take more. Run something heavy now.'];
+        if (a.state === 'held') return ['Solar is going to waste', (a.spare >= 500 ? 'About ' + power(a.spare) + ' is going unused. ' : 'The battery cannot take more. ') + 'Run something heavy now.'];
         if (a.state === 'good') return ['Good time for heavy loads', a.minutes === 0 ? 'The battery is nearly full.' : 'The battery will be nearly full soon.'];
-        if (a.state === 'filling') return ['Solar is filling the battery', a.minutes === null ? 'At this pace it will not reach 90% today.' : 'Heavy loads can wait a little.'];
-        if (a.state === 'used') return ['The home uses all the solar', 'Nothing to spare right now.'];
+        if (a.state === 'filling') return ['Solar is filling the battery', a.minutes === null ? 'At this pace it will not reach 90% today.' : 'The battery takes all the extra.'];
+        if (a.state === 'used') return ['The home uses all the solar', 'Nothing is left for the battery.'];
         return ['No sun right now', a.heldToday >= 10 ? 'Solar was held back for about ' + span(a.heldToday) + ' today.' : 'Back when the sun is up.'];
       }
 
@@ -164,9 +165,11 @@
         var w = words(a);
         $('title').textContent = w[0];
         $('sub').textContent = w[1];
-        $('spare').textContent = power(a.spare);
+        $('charge').textContent = power(a.toBattery);
+        // while held back the spare part is an estimate, or not known yet
+        $('spare').textContent = a.spare === null ? (a.held ? 'Some' : '-') : (a.held ? '~' : '') + power(a.spare);
         $('eta').textContent = a.minutes === 0 ? 'Now' : (a.reachAt ? '~' + time(a.reachAt) : (a.state === 'night' ? '-' : 'Not today'));
-        $('eta-label').textContent = a.minutes ? 'At 90% in ' + span(a.minutes) : 'Battery at 90%';
+        $('eta-label').textContent = a.minutes ? '90% in ' + span(a.minutes) : 'Battery at 90%';
         $('level').style.width = Math.max(0, Math.min(100, data.soc || 0)) + '%';
         $('soc').textContent = data.soc === null ? '' : 'Battery ' + num(data.soc, 0) + '%';
         if (settings.showHealth === false) $('health').style.display = 'none';

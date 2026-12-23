@@ -22,5 +22,8 @@
   },
   "1.2.0": {
     "en": "New Flow trigger: the sun is past its peak and the battery will not fill. Both solar triggers now come with a ready-made message for a notification, and say how much load you can add."
+  },
+  "1.2.1": {
+    "en": "Spare solar now means what neither the home nor the battery takes, with an estimate of the solar the inverter leaves unused when the battery is full. The widget shows what goes to the battery separately."
   }
 }

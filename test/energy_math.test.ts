@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, readings, chargeLimitW, solarHeldBack, sunHeight, minutesToLevel, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, latch, batteryWear, rateSolarDay, productionFromRows, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
+import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, readings, chargeLimitW, solarHeldBack, sunHeight, minutesToLevel, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, daySlots, clearSkySolar, possibleSolar, latch, batteryWear, rateSolarDay, productionFromRows, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log('ok  ' + name); };
@@ -481,9 +481,28 @@ test('roomForLoads and the alert texts', () => {
   assert.strictEqual(roomForLoads(5300, 2200, 8000), 5000);  // the inverter is the limit
   assert.strictEqual(roomForLoads(1500, 2200, 8000), 1500);
   assert.strictEqual(roomForLoads(3000, 7500, 8000), 0);
-  assert.ok(heavyLoadMessage(81, 5000, false).includes('up to about 5.0 kW'));
+  assert.ok(heavyLoadMessage(81, 5000, false).includes('about 5.0 kW more'));
   assert.ok(saveBatteryMessage(62, 70, 2600).includes('only about 70% today'));
   assert.ok(saveBatteryMessage(62, 62, 2600).includes('no longer filling'));
+});
+
+test('daySlots averages 10 minutes and leaves out held-back slots', () => {
+  const row = (t: string, o: { [key: string]: number }) => ({ time: String(Date.parse(`2026-12-20T${t}:00+08:00`) / 1000), itemList: Object.entries(o).map(([key, value]) => ({ key, value: String(value), unit: '' })) });
+  const free = { SOC: 60, ChargeCurrentLimit: 251, BatteryPower: -3000, DCVoltagePV1: 335 };
+  assert.deepStrictEqual(daySlots([
+    row('10:01', { ...free, TotalDCInputPower: 5000 }), row('10:07', { ...free, TotalDCInputPower: 6000 }),
+    row('11:31', { SOC: 100, ChargeCurrentLimit: 15, BatteryPower: -39, DCVoltagePV1: 388, TotalDCInputPower: 2639 })
+  ], 'Asia/Manila'), { 60: 5500 });
+});
+
+test('clearSkySolar and possibleSolar', () => {
+  const days: { [day: string]: { [slot: string]: number } } = {};
+  [9900, 7800, 7700, 7600, 7500, 5000, 3000].forEach((w, i) => { days['2026-12-1' + i] = { 72: w }; });
+  assert.strictEqual(clearSkySolar(days, 72), 7800);  // not the 9900 flash
+  assert.strictEqual(clearSkySolar(days, 60), null);
+  assert.strictEqual(possibleSolar(7800, 1, 0), 7800);
+  assert.strictEqual(possibleSolar(7800, null, 0), 5616);
+  assert.ok(Math.abs(possibleSolar(7800, 1, 600) - 5616) < 10);
 });
 
 test('latch has a margin both ways', () => {

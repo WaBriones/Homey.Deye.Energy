@@ -121,7 +121,7 @@ Accumulators and day snapshots live in the inverter device's store
 
 ## Status
 
-- Compiles, passes `homey app validate --level publish`, 58 unit tests pass.
+- Compiles, passes `homey app validate --level publish`, 60 unit tests pass.
 - Past bills (1.0.1) checked only in a browser with a mocked Homey. The
   DeyeCloud day totals over a multi-day range (granularity 2) are NOT yet
   seen on the real Homey: check `GET /api/app/com.briones.deye/bills`.
@@ -242,6 +242,16 @@ Accumulators and day snapshots live in the inverter device's store
   'short' }` starts either trigger with sample figures. The owner's Homey has a
   push Flow for each; in a standard Flow made over the API a trigger token is
   written `[[message]]`.
+
+- Spare solar (1.2.1, 2026-12-23): the owner's definition is solar beyond the
+  home AND the battery's charging, so it is 0 while the battery takes it all.
+  `spareSolar()` = sold to the grid + while held back, `possibleSolar` minus
+  what is made. `possibleSolar` = clear-sky solar for that 10-minute slot
+  (`clearSkySolar`, from store `sunProfile`: the last 14 finished days, held-back
+  slots left out, one missing day read per poll; needs 5 days) times how clear
+  the sky was before. An estimate, 1 to 2 kW off with moving clouds. What the
+  home leaves over is `surplus`; heavy-load advice uses that, since a load takes
+  it from the battery. `advisor.profileDays` shows how many days are in.
 
 ## Conventions
 

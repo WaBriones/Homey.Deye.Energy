@@ -208,7 +208,7 @@
             "en": "Ready-made message"
           },
           "type": "string",
-          "example": "Battery 81% with solar to spare. Safe to run heavy loads: you can add up to about 5.3 kW, like another AC."
+          "example": "Battery 81% and filling fast. Safe to run heavy loads: solar can carry about 4.7 kW more, like another AC."
         },
         {
           "name": "room",
@@ -221,10 +221,10 @@
         {
           "name": "spare",
           "title": {
-            "en": "Spare solar (W)"
+            "en": "Spare solar: beyond home and battery (W)"
           },
           "type": "number",
-          "example": 4200
+          "example": 0
         },
         {
           "name": "battery",

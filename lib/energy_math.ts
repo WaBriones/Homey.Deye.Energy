@@ -904,15 +904,66 @@ export function forecastPeakLevel(o: { soc: number; kwh: number; solar: number; 
 const inKw = (w: number) => (Math.round(w / 100) / 10).toFixed(1);
 
 /** Load (W) that can be added on solar alone without passing the inverter's rated power, with a 10% margin. */
-export function roomForLoads(spare: number | null, output: number | null, rated: number | null): number {
+export function roomForLoads(surplus: number | null, output: number | null, rated: number | null): number {
   const headroom = output !== null && rated ? rated * 0.9 - Math.max(0, output) : Infinity;
-  return Math.max(0, Math.round(Math.min(spare || 0, headroom)));
+  return Math.max(0, Math.round(Math.min(surplus || 0, headroom)));
+}
+
+/** Average solar W per 10 minutes of a local day: { slot: W }. */
+export interface ISlots { [slot: string]: number }
+
+export const slotOf = (minute: number): number => Math.floor(minute / 10);
+
+/**
+ * A day's solar per 10 minutes from the inverter's history, leaving out the
+ * slots in which solar was held back: those say nothing about the sun.
+ */
+export function daySlots(rows: { time?: any; itemList?: IKeyValueItem[] }[], timeZone?: string): ISlots {
+  const sums: { [slot: string]: { sum: number; n: number; held: boolean } } = {};
+  (rows || []).forEach(row => {
+    const at = Number(row.time) * 1000;
+    const items = row.itemList || [];
+    const r = readings(items);
+    if (!at || r.solar === null) return;
+    const grid = num(items.find(i => i.key === 'TotalGridPower'));
+    const s = (sums[slotOf(minuteOfDay(new Date(at), timeZone))] ??= { sum: 0, n: 0, held: false });
+    s.sum += r.solar;
+    s.n++;
+    if (solarHeldBack(r, isFinite(grid) ? grid : null)) s.held = true;
+  });
+  const out: ISlots = {};
+  Object.entries(sums).forEach(([slot, s]) => { if (!s.held && s.sum > 0) out[slot] = Math.round(s.sum / s.n); });
+  return out;
+}
+
+/** What the panels make at this time of day under a clear sky: near the best of the recent days. Null with under 5 days. */
+export function clearSkySolar(profile: { [day: string]: ISlots } | undefined, slot: number): number | null {
+  const values = Object.values(profile || {}).map(d => d[slot]).filter(v => typeof v === 'number').sort((a, b) => b - a);
+  // not the very best: that is often a flash of sun off a cloud's edge
+  return values.length >= 5 ? values[Math.round((values.length - 1) * 0.15)] : null;
+}
+
+/** The usual share of a clear sky's solar, for when the last clear reading is long ago. */
+export const USUAL_SKY = 0.72;
+
+/**
+ * What the panels could make now, while solar is held back: the clear-sky
+ * figure times how clear it was before (`sky`, 0 to 1.1), which fades to the
+ * usual share over about an hour and a half. Rough: replaying real days it
+ * was 0.9 kW off after 10 minutes and 1.3 to 1.9 kW after half an hour or more.
+ */
+export function possibleSolar(clear: number, sky: number | null, minutesSince: number): number {
+  const w = sky === null ? 0 : Math.exp(-Math.max(0, minutesSince) / 90);
+  return Math.round((w * Math.min(1.1, sky || 0) + (1 - w) * USUAL_SKY) * clear);
 }
 
 /** The text of the 'heavy loads are fine now' alert. */
-export function heavyLoadMessage(soc: number, room: number, held: boolean): string {
-  if (held) return `Battery ${Math.round(soc)}% and solar is being held back. Good time for heavy loads: add an AC or the laundry, one at a time.`;
-  return `Battery ${Math.round(soc)}% with solar to spare. Safe to run heavy loads: you can add up to about ${inKw(room)} kW, like another AC.`;
+export function heavyLoadMessage(soc: number, room: number, held: boolean, spare: number | null = null): string {
+  if (held) {
+    const unused = spare !== null && spare >= 500 ? `about ${inKw(spare)} kW of solar is going unused` : 'solar is being held back';
+    return `Battery ${Math.round(soc)}% and ${unused}. Good time for heavy loads: add an AC or the laundry, one at a time.`;
+  }
+  return `Battery ${Math.round(soc)}% and filling fast. Safe to run heavy loads: solar can carry about ${inKw(room)} kW more, like another AC.`;
 }
 
 /** The text of the 'battery will not fill today' reminder. */

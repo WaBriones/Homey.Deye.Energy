@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.briones.deye",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "compatibility": ">=12.5.0",
   "sdk": 3,
   "brandColor": "#005CB9",
@@ -317,7 +317,7 @@
               "en": "Ready-made message"
             },
             "type": "string",
-            "example": "Battery 81% with solar to spare. Safe to run heavy loads: you can add up to about 5.3 kW, like another AC."
+            "example": "Battery 81% and filling fast. Safe to run heavy loads: solar can carry about 4.7 kW more, like another AC."
           },
           {
             "name": "room",
@@ -330,10 +330,10 @@
           {
             "name": "spare",
             "title": {
-              "en": "Spare solar (W)"
+              "en": "Spare solar: beyond home and battery (W)"
             },
             "type": "number",
-            "example": 4200
+            "example": 0
           },
           {
             "name": "battery",
@@ -2348,7 +2348,7 @@
       "chartType": "stepLine",
       "insights": true,
       "desc": {
-        "en": "Solar power the home does not use right now. It charges the battery or goes to the grid."
+        "en": "Estimate: solar beyond what the home uses and the battery takes. 0 while the battery takes it all."
       },
       "getable": true,
       "setable": false,

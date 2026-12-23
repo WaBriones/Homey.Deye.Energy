@@ -2,7 +2,7 @@ import DeyeApp from '../../../app';
 import { BATTERY_MODE_CONTROL, BATTERY_PARAMETER, DATA_CENTER, DAYS_OF_WEEK, ENERGY_PATTERN, IDeyeDeviceLatestData, IDeyeDeviceLatestKeyValue, IDeyeStationLatestData, IDeyeStationWithDevice, IDeyeToken, ON_OFF, WORK_MODE } from '../../../lib/deye_api';
 import DeyeStationDevice, { ICapabilityList } from '../device';
 import { IKeyValue } from '../driver';
-import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, IReadings, IStringSample, readings, chargeLimitW, solarHeldBack, chargeKwh, minutesToLevel, recentSamples, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, latch, sunHeight, batteryWear, rateSolarDay, productionFromRows } from '../../../lib/energy_math';
+import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, IReadings, IStringSample, readings, chargeLimitW, solarHeldBack, chargeKwh, minutesToLevel, recentSamples, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, ISlots, slotOf, daySlots, clearSkySolar, possibleSolar, latch, sunHeight, batteryWear, rateSolarDay, productionFromRows } from '../../../lib/energy_math';
 
 export enum LatestDataSource {
   STATION = 'station',
@@ -68,6 +68,9 @@ export default class DeyeStationInverter extends DeyeStationDevice {
   samples: { at: number; solar: number; load: number }[] = [];
   stringSamples: IStringSample[] = [];
   advice: IKeyValue | null = null;
+  sky: { value: number; at: number } | null = null; // how clear it is, 0 to 1.1 of a clear sky
+  profilePending = false;
+  profileRetryAt = 0;
   loadHigh = false;
   voltageLow = false;
   voltageHigh = false;
@@ -465,8 +468,11 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     if (r.solar !== null && r.load !== null) this.samples = recentSamples([...this.samples, { at, solar: r.solar, load: r.load }], at, 30);
     if (r.pv1 !== null && r.pv2 !== null) this.stringSamples = recentSamples([...this.stringSamples, { at, pv1: r.pv1, pv2: r.pv2 }], at, 120);
 
-    const spare = r.solar !== null && r.load !== null ? Math.max(0, Math.round(r.solar - r.load)) : null;
+    // what the home leaves over; as long as the battery takes it, none of it is spare
+    const surplus = r.solar !== null && r.load !== null ? Math.max(0, Math.round(r.solar - r.load)) : null;
     const held = solarHeldBack(r, grid);
+    const spare = this.spareSolar(r, grid, held, at);
+    const toBattery = r.battery === null ? null : Math.max(0, Math.round(-r.battery));
     const limit = chargeLimitW(r);
     const load = r.output !== null && r.rated ? Math.max(0, Math.round(r.output / r.rated * 100)) : null;
     const wear = batteryWear(r);
@@ -495,7 +501,7 @@ export default class DeyeStationInverter extends DeyeStationDevice {
 
     this.setAvailableCapabilityValue('measure_pv1_power', r.pv1);
     this.setAvailableCapabilityValue('measure_pv2_power', r.pv2);
-    this.setAvailableCapabilityValue('measure_solar_spare', spare);
+    if (this.hasCapability('measure_solar_spare')) this.setCapabilityValue('measure_solar_spare', spare).catch(this.error); // null: not known yet
     this.setAvailableCapabilityValue('solar_held_back', held);
     this.setAvailableCapabilityValue('inverter_load', load);
     this.setAvailableCapabilityValue('measure_grid_voltage', r.gridVoltage);
@@ -509,9 +515,9 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     const gap = stringGap(this.stringSamples);
     const lead = this.getSetting('wasteLeadMinutes') ?? 45;
     const sunny = r.solar !== null && r.solar > 500;
-    const room = roomForLoads(spare, r.output, r.rated);
+    const room = roomForLoads((surplus || 0) + (held ? spare || 0 : 0), r.output, r.rated);
     if (sunny && r.soc !== null && (held || (minutes !== null && minutes <= lead && room >= 1000))) {
-      const message = heavyLoadMessage(r.soc, room, held);
+      const message = heavyLoadMessage(r.soc, room, held, spare);
       this.oncePerDay('waste', today, () => this.driver.solarWaste_card.trigger(this, { message, room, spare: spare || 0, battery: r.soc || 0, minutes: minutes || 0 }, {}));
     }
     if (gap !== null && gap >= 25) {
@@ -539,13 +545,14 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     let state = 'night';
     if (r.solar !== null && r.solar > 100) {
       if (held) state = 'held';
-      else if ((spare || 0) >= 1000 && minutes !== null && minutes <= 90) state = 'good';
-      else if ((spare || 0) >= 200) state = 'filling';
+      else if ((surplus || 0) >= 1000 && minutes !== null && minutes <= 90) state = 'good';
+      else if ((surplus || 0) >= 200) state = 'filling';
       else state = 'used';
     }
 
     this.advice = {
-      state, spare, held, minutes,
+      profileDays: Object.keys(this.getStoreValue('sunProfile') || {}).length,
+      state, surplus, toBattery, spare, held, minutes,
       reachAt: minutes ? at + minutes * 60000 : null,
       heldToday: Math.round((this.getStoreValue('heldBackByDay') || {})[today] || 0),
       strings: { pv1: r.pv1, pv2: r.pv2, gap, warn: gap !== null && gap >= 25 },
@@ -555,10 +562,62 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     };
   }
 
+  /**
+   * Solar that neither the home nor the battery takes, in W: what is sold to
+   * the grid, plus an estimate of what the inverter leaves unmade while it
+   * holds solar back. Null when held back with too few days to compare with.
+   */
+  spareSolar(r: IReadings, grid: number | null, held: boolean, at: number): number | null {
+    if (r.solar === null) return null;
+    const sold = grid !== null && grid < -100 ? Math.round(-grid) : 0;
+    const timeZone = this.homey.clock.getTimezone();
+    const clear = clearSkySolar(this.getStoreValue('sunProfile') || undefined, slotOf(minuteOfDay(new Date(at), timeZone)));
+    if (!held) {
+      if (clear && clear > 500) {
+        const now = Math.min(1.1, r.solar / clear);
+        // follow the sky over about 20 minutes, so one cloud does not decide it
+        const w = this.sky ? 1 - Math.exp(-Math.max(0, at - this.sky.at) / (20 * 60000)) : 1;
+        this.sky = { value: (this.sky ? this.sky.value * (1 - w) : 0) + now * w, at };
+      }
+      return sold;
+    }
+    if (clear === null) return null;
+    const possible = possibleSolar(clear, this.sky && this.sky.value, this.sky ? (at - this.sky.at) / 60000 : 0);
+    return sold + Math.max(0, Math.round((possible - r.solar) / 100) * 100);
+  }
+
+  /**
+   * Keep the solar profile of the last 14 finished days, to know what a clear
+   * sky gives at each time of day. Reads at most one missing day per poll.
+   */
+  async updateSunProfile() {
+    if (this.profilePending || Date.now() < this.profileRetryAt || this.latestDataSource !== LatestDataSource.DEVICE) return;
+    const timeZone = this.homey.clock.getTimezone();
+    // until 3 am yesterday's history may still be incomplete
+    const newest = localDay(new Date(Date.now() - 27 * 3600000), timeZone);
+    const profile: { [day: string]: ISlots } = { ...(this.getStoreValue('sunProfile') || {}) };
+    const wanted = daysOf(addDays(newest, -13), addDays(newest, 1));
+    const missing = wanted.filter(day => !(day in profile)).pop();
+    if (!missing) return;
+
+    this.profilePending = true;
+    try {
+      const points = ['TotalDCInputPower', 'TotalGridPower', 'BatteryPower', 'SOC', 'ChargeCurrentLimit', 'DCVoltagePV1', 'DCVoltagePV2'];
+      profile[missing] = daySlots(await this.dayReadings(missing, points), timeZone);
+      Object.keys(profile).forEach(day => { if (!wanted.includes(day)) delete profile[day]; });
+      await this.setStoreValue('sunProfile', profile);
+    } catch (err: any) {
+      this.profileRetryAt = Date.now() + 30 * 60 * 1000;
+      this.log('Solar profile: reading ' + missing + ' failed: ', err?.message || err);
+    } finally {
+      this.profilePending = false;
+    }
+  }
+
   /** Start one of the two solar alerts now with sample figures, to try out a Flow. */
   async testAlert(which: any): Promise<IKeyValue> {
     if (which === 'waste') {
-      const tokens = { message: 'Test: ' + heavyLoadMessage(81, 4700, false), room: 4700, spare: 5300, battery: 81, minutes: 40 };
+      const tokens = { message: 'Test: ' + heavyLoadMessage(81, 4700, false), room: 4700, spare: 0, battery: 81, minutes: 40 };
       await this.driver.solarWaste_card.trigger(this, tokens, {});
       return tokens;
     }
@@ -966,6 +1025,7 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     }
 
     this.applyBillCycle().catch(this.error).then(() => this.emitDashboard());
+    this.updateSunProfile().catch(this.error);
 
     const tillNext = (latest.lastUpdateTime + this.normalPollInterval) - Math.floor(Date.now() / 1000);
     const pollDelay = (tillNext <= 0 ? this.minimumPollInterval : tillNext);
@@ -1005,6 +1065,17 @@ export default class DeyeStationInverter extends DeyeStationDevice {
     return latest;
   }
 
+  /** One day of the given inverter fields, about every 3 minutes. */
+  async dayReadings(date: string, points: string[]): Promise<{ time: string; itemList: any[] }[]> {
+    // DeyeCloud refuses a long field list ("list too long"): ask three at a time, merge by time
+    const byTime: Record<string, any[]> = {};
+    for (let i = 0; i < points.length; i += 3) {
+      const rows = await this.api.getDeviceHistory(this.dataCenter, this.token, this.station.deviceListItems[0].deviceSn, date, points.slice(i, i + 3));
+      rows.forEach(row => { (byTime[row.time ?? row.collectionTime] ??= []).push(...(row.itemList ?? [])); });
+    }
+    return Object.keys(byTime).sort().map(time => ({ time, itemList: byTime[time] }));
+  }
+
   /** Raw inverter fields from DeyeCloud, for the App Web API. No serial number or token. */
   async getInverterReadings(date?: string) {
     if (date !== undefined) {
@@ -1012,13 +1083,7 @@ export default class DeyeStationInverter extends DeyeStationDevice {
       const points = ['DCVoltagePV1', 'DCVoltagePV2', 'DCCurrentPV1', 'DCCurrentPV2',
         'DCPowerPV1', 'DCPowerPV2', 'DCPowerPV3', 'TotalDCInputPower', 'BatteryPower', 'SOC',
         'TotalConsumptionPower', 'TotalGridPower', 'InverterOutputPowerL1L2', 'GridVoltageL1L2', 'ChargeCurrentLimit'];
-      // DeyeCloud refuses a long field list ("list too long"): ask three at a time, merge by time
-      const byTime: Record<string, any[]> = {};
-      for (let i = 0; i < points.length; i += 3) {
-        const rows = await this.api.getDeviceHistory(this.dataCenter, this.token, this.station.deviceListItems[0].deviceSn, date, points.slice(i, i + 3));
-        rows.forEach(row => { (byTime[row.time ?? row.collectionTime] ??= []).push(...(row.itemList ?? [])); });
-      }
-      return { date, dataList: Object.keys(byTime).sort().map(time => ({ time, itemList: byTime[time] })) };
+      return { date, dataList: await this.dayReadings(date, points) };
     }
     const data = await this.api.getDeviceLatest(this.dataCenter, this.token, this.station.deviceListItems[0].deviceSn);
     return { collectionTime: data.collectionTime, dataList: data.dataList };
