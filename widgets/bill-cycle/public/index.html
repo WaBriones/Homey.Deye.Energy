@@ -164,6 +164,35 @@
       .btn.primary { color: #fff; background: #3b82f6; border-color: #3b82f6; }
       #p-edit { align-self: center; }
 
+      /* Wide widget (tablet): two columns. Phones never reach this width, so
+         their layout is unchanged. The views get display: flex/none from the
+         script, so grid takes over only while a view is shown. */
+      @media (min-width: 560px) {
+        #now:not([style*="none"]), #past:not([style*="none"]) {
+          display: grid !important;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          column-gap: 28px;
+          row-gap: 10px;
+        }
+        #now { grid-template-rows: 1fr auto auto auto auto 1fr; }
+        #gauge { grid-column: 1; grid-row: 1 / 7; max-width: 360px; justify-self: center; align-self: center; }
+        #forecast, #n-solar, #timeline, #tiles { grid-column: 2; }
+        #forecast { grid-row: 2; }
+        #n-solar { grid-row: 3; }
+        #timeline { grid-row: 4; }
+        #tiles { grid-row: 5; }
+        #past { align-content: start; }
+        #p-top { grid-column: 1; grid-row: 1; }
+        #p-solar { grid-column: 1; grid-row: 2; }
+        #p-tiles { grid-column: 1; grid-row: 3; }
+        #p-edit { grid-column: 1; grid-row: 4; justify-self: center; align-self: start; }
+        #p-chart-head { grid-column: 2; grid-row: 1; align-self: end; }
+        #p-chart { grid-column: 2; grid-row: 2 / 5; }
+        #p-day { grid-column: 2; grid-row: 5; }
+        #p-note { grid-column: 2; grid-row: 6; }
+        #form { max-width: 520px; width: 100%; margin: 0 auto; }
+      }
+
       #form { display: none; flex-direction: column; gap: 8px; }
       #form .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       #form label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--light); min-width: 0; }

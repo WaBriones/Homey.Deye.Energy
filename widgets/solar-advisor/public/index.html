@@ -57,6 +57,12 @@
       .row.warn .v small { color: var(--warn); }
 
       #message { display: none; padding: 24px 8px; text-align: center; color: var(--light); }
+
+      /* Wide widget (tablet): the health rows in two columns. Phones never
+         reach this width, so their layout is unchanged. */
+      @media (min-width: 560px) {
+        #health { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+      }
       .still * { animation: none !important; transition: none !important; }
       @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
     </style>

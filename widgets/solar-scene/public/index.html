@@ -143,6 +143,23 @@
 
       #message { display: none; padding: 24px 8px; text-align: center; color: var(--light); }
 
+      /* Wide widget (tablet): scene on the left, figures on the right.
+         Phones never reach this width, so their layout is unchanged. */
+      @media (min-width: 560px) {
+        #wrap {
+          display: grid;
+          grid-template-columns: minmax(0, 1.6fr) minmax(190px, 1fr);
+          grid-template-rows: auto 1fr auto auto 1fr;
+          column-gap: 24px;
+        }
+        #message { grid-column: 1 / -1; }
+        #scene { grid-column: 1; grid-row: 2 / 6; max-width: 520px; align-self: center; }
+        #status { grid-column: 2; grid-row: 3; flex-direction: column; align-items: flex-start; gap: 2px; }
+        #tiles { grid-column: 2; grid-row: 4; grid-template-columns: 1fr 1fr; row-gap: 12px; padding-top: 12px; }
+        .tile { text-align: left; }
+        .tile b { font-size: 20px; line-height: 26px; }
+      }
+
       .still * { animation: none !important; transition: none !important; }
       .still .cloud { transform: translateX(var(--x)); }
       @media (prefers-reduced-motion: reduce) {

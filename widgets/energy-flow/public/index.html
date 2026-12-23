@@ -178,6 +178,23 @@
         color: var(--homey-text-color-light, #8a8f98);
       }
 
+      /* Wide widget (tablet): diagram on the left, figures on the right.
+         Phones never reach this width, so their layout is unchanged. */
+      @media (min-width: 560px) {
+        #wrap {
+          display: grid;
+          grid-template-columns: minmax(0, 1.4fr) minmax(170px, 1fr);
+          grid-template-rows: auto 1fr auto auto 1fr;
+          column-gap: 28px;
+        }
+        #message { grid-column: 1 / -1; }
+        #diagram { grid-column: 1; grid-row: 2 / 6; max-width: 440px; justify-self: center; align-self: center; }
+        #status { grid-column: 2; grid-row: 3; flex-direction: column; align-items: flex-start; gap: 2px; }
+        #tiles { grid-column: 2; grid-row: 4; grid-template-columns: 1fr; gap: 12px; padding-top: 12px; }
+        .tile { text-align: left; }
+        .tile b { font-size: 22px; line-height: 28px; }
+      }
+
       .still * { animation: none !important; transition: none !important; }
       @media (prefers-reduced-motion: reduce) {
         * { animation: none !important; }

@@ -259,6 +259,16 @@
       .ring tr.hot .key { transform: scale(1.5); box-shadow: 0 0 6px var(--c); }
       .ring .key { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; }
 
+      /* Wide widget (tablet): each ring with its table beside it instead of
+         below. Phones never reach this width, so their layout is unchanged. */
+      @media (min-width: 680px) {
+        #rings { column-gap: 32px; }
+        .ring { display: grid; grid-template-columns: 124px minmax(0, 240px); grid-template-rows: auto 1fr; column-gap: 16px; align-items: center; }
+        .ring h4 { grid-column: 1 / -1; justify-self: start; }
+        .ring svg { grid-column: 1; grid-row: 2; }
+        .ring table { grid-column: 2; grid-row: 2; }
+      }
+
       #message { display: none; padding: 24px 8px; text-align: center; color: var(--ink-2); }
 
       .still * { animation: none !important; transition: none !important; }

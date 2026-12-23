@@ -25,5 +25,8 @@
   },
   "1.2.1": {
     "en": "Spare solar now means what neither the home nor the battery takes, with an estimate of the solar the inverter leaves unused when the battery is full. The widget shows what goes to the battery separately."
+  },
+  "1.2.2": {
+    "en": "The dashboard widgets use the extra room on a tablet: diagrams and figures side by side instead of one long column. On a phone they look the same as before."
   }
 }
