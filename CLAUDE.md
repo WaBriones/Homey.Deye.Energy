@@ -256,6 +256,13 @@ Accumulators and day snapshots live in the inverter device's store
   back (never lowers it), and an estimate of nothing gives null ("Some" in the
   widget), not 0.
 
+- Tablet mode (1.2.4, 2026-12-25): the Homey app kept crashing on the owner's
+  iPad with only `energy-flow`, `solar-advisor` and `energy-day` on screen.
+  Suspected, not proven: endless animations with SVG `drop-shadow` filters. When
+  the screen's short side is 700 px or more, `<html>` gets the class `tablet`,
+  which turns those off (the flow dots move in steps). In desktop Chromium this
+  cut CPU time by about 80%. Phones are unchanged.
+
 ## Conventions
 
 - `env.json` holds the DeyeCloud App ID and App Secret. It is git-ignored;

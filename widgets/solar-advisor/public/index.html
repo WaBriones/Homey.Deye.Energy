@@ -63,9 +63,15 @@
       @media (min-width: 560px) {
         #health { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
       }
+      /* On a tablet that stays on all day, no endless effects. */
+      .tablet #lamp { animation: none !important; }
       .still * { animation: none !important; transition: none !important; }
       @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
     </style>
+    <script>
+      // A tablet shows the dashboard all day: keep it light there.
+      if (Math.min(screen.width, screen.height) >= 700) document.documentElement.classList.add('tablet');
+    </script>
   </head>
 
   <body class="homey-widget">

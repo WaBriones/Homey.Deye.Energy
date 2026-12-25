@@ -271,6 +271,11 @@
 
       #message { display: none; padding: 24px 8px; text-align: center; color: var(--ink-2); }
 
+      /* On a tablet that stays on all day, endless effects and glows are a heavy
+         load (the Homey app crashed on an iPad): the rings and chart still draw themselves in, then rest. */
+      .tablet .ring .seg { filter: none; animation: none !important; }
+      .tablet .ring .orbit { display: none; }
+      .tablet #chart .pulse-ring { animation: none; }
       .still * { animation: none !important; transition: none !important; }
       .still #chart .draw { stroke-dashoffset: 0; }
       .still #chart .rise { opacity: 1; }
@@ -280,6 +285,10 @@
         #chart .rise { opacity: 1; }
       }
     </style>
+    <script>
+      // A tablet shows the dashboard all day: keep it light there.
+      if (Math.min(screen.width, screen.height) >= 700) document.documentElement.classList.add('tablet');
+    </script>
   </head>
 
   <body class="homey-widget">
