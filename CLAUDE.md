@@ -252,6 +252,9 @@ Accumulators and day snapshots live in the inverter device's store
   the sky was before. An estimate, 1 to 2 kW off with moving clouds. What the
   home leaves over is `surplus`; heavy-load advice uses that, since a load takes
   it from the battery. `advisor.profileDays` shows how many days are in.
+  1.2.3: `followSky()` also raises the sky estimate from readings while held
+  back (never lowers it), and an estimate of nothing gives null ("Some" in the
+  widget), not 0.
 
 ## Conventions
 

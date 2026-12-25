@@ -957,6 +957,28 @@ export function possibleSolar(clear: number, sky: number | null, minutesSince: n
   return Math.round((w * Math.min(1.1, sky || 0) + (1 - w) * USUAL_SKY) * clear);
 }
 
+/** How clear the sky is (0 to 1.1 of a clear sky) and when that was last seen. */
+export interface ISky { value: number; at: number }
+
+/**
+ * Follow the sky with a new solar reading. Normally a 20-minute average, so
+ * one cloud does not decide it. While solar is held back a reading only says
+ * the sun gives at least that much: it can raise the estimate, never lower it.
+ */
+export function followSky(sky: ISky | null, solar: number, clear: number, held: boolean, at: number): ISky | null {
+  const now = Math.min(1.1, solar / clear);
+  if (held) return solar > possibleSolar(clear, sky && sky.value, sky ? (at - sky.at) / 60000 : 0) ? { value: now, at } : sky;
+  const w = sky ? 1 - Math.exp(-Math.max(0, at - sky.at) / (20 * 60000)) : 1;
+  return { value: (sky ? sky.value * (1 - w) : 0) + now * w, at };
+}
+
+/** Solar (W) left unmade while held back; null when the estimate finds none, as some is lost but not how much. */
+export function unmadeSolar(solar: number, clear: number, sky: ISky | null, at: number): number | null {
+  const possible = possibleSolar(clear, sky && sky.value, sky ? (at - sky.at) / 60000 : 0);
+  const unmade = Math.round((possible - solar) / 100) * 100;
+  return unmade >= 100 ? unmade : null;
+}
+
 /** The text of the 'heavy loads are fine now' alert. */
 export function heavyLoadMessage(soc: number, room: number, held: boolean, spare: number | null = null): string {
   if (held) {

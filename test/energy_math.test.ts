@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, readings, chargeLimitW, solarHeldBack, sunHeight, minutesToLevel, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, daySlots, clearSkySolar, possibleSolar, latch, batteryWear, rateSolarDay, productionFromRows, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
+import { dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, totalsFromDayRow, billForecast, dailyEnergy, dayFraction, daysBetween, sameDayNextMonth, accumulate, cost, cycleEnergy, energyBetween, localDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, sameDayPrevMonth, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, readings, chargeLimitW, solarHeldBack, sunHeight, minutesToLevel, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, daySlots, clearSkySolar, possibleSolar, followSky, unmadeSolar, latch, batteryWear, rateSolarDay, productionFromRows, solarPower, toIsoDay, IAccumulator, IDaySnapshots } from '../lib/energy_math';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { fn(); n++; console.log('ok  ' + name); };
@@ -503,6 +503,21 @@ test('clearSkySolar and possibleSolar', () => {
   assert.strictEqual(possibleSolar(7800, 1, 0), 7800);
   assert.strictEqual(possibleSolar(7800, null, 0), 5616);
   assert.ok(Math.abs(possibleSolar(7800, 1, 600) - 5616) < 10);
+});
+
+test('followSky and unmadeSolar: strong solar while held back counts (25 December 2026)', () => {
+  const min = 60000, clear = 8500;
+  let sky = followSky(null, 2612, clear, false, 0);          // 12:10, cloudy
+  sky = followSky(sky, 9201, clear, true, 3 * min);          // held back, the sun is out
+  assert.strictEqual(unmadeSolar(9201, clear, sky, 3 * min), null); // some, not 0
+  sky = followSky(sky, 8561, clear, true, 9 * min);
+  const before = sky;
+  sky = followSky(sky, 4788, clear, true, 12 * min);         // the battery halved its limit
+  assert.strictEqual(sky, before);                           // a held back reading never lowers it
+  const unmade = unmadeSolar(4788, clear, sky, 12 * min);
+  assert.ok(unmade !== null && unmade >= 3300 && unmade <= 4600, String(unmade));
+  sky = followSky(sky, 2929, clear, false, 15 * min);        // cloud again
+  assert.ok(sky && before && sky.value < before.value);
 });
 
 test('latch has a margin both ways', () => {

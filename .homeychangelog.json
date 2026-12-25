@@ -28,5 +28,8 @@
   },
   "1.2.2": {
     "en": "The dashboard widgets use the extra room on a tablet: diagrams and figures side by side instead of one long column. On a phone they look the same as before."
+  },
+  "1.2.3": {
+    "en": "Spare solar: strong sun seen while solar is going to waste now counts in the estimate, and the widget says Some instead of 0 W when the amount is not known."
   }
 }

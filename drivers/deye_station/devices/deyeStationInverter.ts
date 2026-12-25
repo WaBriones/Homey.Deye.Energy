@@ -2,7 +2,7 @@ import DeyeApp from '../../../app';
 import { BATTERY_MODE_CONTROL, BATTERY_PARAMETER, DATA_CENTER, DAYS_OF_WEEK, ENERGY_PATTERN, IDeyeDeviceLatestData, IDeyeDeviceLatestKeyValue, IDeyeStationLatestData, IDeyeStationWithDevice, IDeyeToken, ON_OFF, WORK_MODE } from '../../../lib/deye_api';
 import DeyeStationDevice, { ICapabilityList } from '../device';
 import { IKeyValue } from '../driver';
-import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, IReadings, IStringSample, readings, chargeLimitW, solarHeldBack, chargeKwh, minutesToLevel, recentSamples, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, ISlots, slotOf, daySlots, clearSkySolar, possibleSolar, latch, sunHeight, batteryWear, rateSolarDay, productionFromRows } from '../../../lib/energy_math';
+import { IDayTotals, addDays, dayBreakdown, integrateProfile, mergeTotals, minuteOfDay, profileFromFrames, rowTime, totalsFromDayRow, IAccumulators, IDaySnapshots, accumulate, billForecast, cost, dailyEnergy, cycleEnergy, dayFraction, energyBetween, localDay, toIsoDay, newCycleStart, resetDayFor, rollBillCycle, snapshotDay, solarPower, IBillRecord, pastCycleRanges, pruneRecords, upsertRecord, moveCycle, summarizeCycle, cloudDaysFromRows, dayRuns, isDay, solarSavings, daysOf, daySources, tokenExpiry, tokenNeedsRenewal, IReadings, IStringSample, readings, chargeLimitW, solarHeldBack, chargeKwh, minutesToLevel, recentSamples, stringGap, pastPeak, forecastPeakLevel, roomForLoads, heavyLoadMessage, saveBatteryMessage, ISlots, slotOf, daySlots, clearSkySolar, ISky, followSky, unmadeSolar, latch, sunHeight, batteryWear, rateSolarDay, productionFromRows } from '../../../lib/energy_math';
 
 export enum LatestDataSource {
   STATION = 'station',
@@ -68,7 +68,7 @@ export default class DeyeStationInverter extends DeyeStationDevice {
   samples: { at: number; solar: number; load: number }[] = [];
   stringSamples: IStringSample[] = [];
   advice: IKeyValue | null = null;
-  sky: { value: number; at: number } | null = null; // how clear it is, 0 to 1.1 of a clear sky
+  sky: ISky | null = null; // how clear it is, 0 to 1.1 of a clear sky
   profilePending = false;
   profileRetryAt = 0;
   loadHigh = false;
@@ -565,25 +565,17 @@ export default class DeyeStationInverter extends DeyeStationDevice {
   /**
    * Solar that neither the home nor the battery takes, in W: what is sold to
    * the grid, plus an estimate of what the inverter leaves unmade while it
-   * holds solar back. Null when held back with too few days to compare with.
+   * holds solar back. Null when held back and the amount is not known.
    */
   spareSolar(r: IReadings, grid: number | null, held: boolean, at: number): number | null {
     if (r.solar === null) return null;
     const sold = grid !== null && grid < -100 ? Math.round(-grid) : 0;
     const timeZone = this.homey.clock.getTimezone();
     const clear = clearSkySolar(this.getStoreValue('sunProfile') || undefined, slotOf(minuteOfDay(new Date(at), timeZone)));
-    if (!held) {
-      if (clear && clear > 500) {
-        const now = Math.min(1.1, r.solar / clear);
-        // follow the sky over about 20 minutes, so one cloud does not decide it
-        const w = this.sky ? 1 - Math.exp(-Math.max(0, at - this.sky.at) / (20 * 60000)) : 1;
-        this.sky = { value: (this.sky ? this.sky.value * (1 - w) : 0) + now * w, at };
-      }
-      return sold;
-    }
-    if (clear === null) return null;
-    const possible = possibleSolar(clear, this.sky && this.sky.value, this.sky ? (at - this.sky.at) / 60000 : 0);
-    return sold + Math.max(0, Math.round((possible - r.solar) / 100) * 100);
+    if (clear && clear > 500) this.sky = followSky(this.sky, r.solar, clear, held, at);
+    if (!held) return sold;
+    const unmade = clear === null ? null : unmadeSolar(r.solar, clear, this.sky, at);
+    return unmade === null ? sold || null : sold + unmade;
   }
 
   /**
